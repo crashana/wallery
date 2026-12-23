@@ -36,19 +36,31 @@ export interface Surface extends Span2 {
 
 type Unzoned = Omit<Surface, 'zone'>;
 
-/** A run of wall that can carry pictures; `reverse` when u falls from the viewer's left to right. */
-export interface HangingSpan {
-  roomId: string;
-  axis: 0 | 2;
-  sign: 1 | -1;
-  d: number;
-  u0: number;
-  u1: number;
+export interface Stretch {
+  from: number;
+  to: number;
+}
+
+/** A wall as someone in the room sees it. */
+export interface Face extends Wall {
+  height: number;
+  /** True when u falls from the viewer's left to right. */
   reverse: boolean;
+  /** Which free-standing wall of the room this is a side of. */
+  partition: number | null;
   /** A free-standing wall that is only put up when it is needed. */
   spare: boolean;
   /** What it looks at across the room. */
   across: Facing[];
+  /** Where nothing can hang: doors, the title, and corners too narrow to stand back in. */
+  blocked: Stretch[];
+}
+
+/** A run of wall for the museum to hang pictures on. */
+export interface HangingSpan {
+  face: Face;
+  u0: number;
+  u1: number;
   /** Free floor in front of it. The narrow end of a free-standing wall does not count. */
   clear: number;
 }
@@ -65,14 +77,18 @@ export interface Building {
   rooms: Room[];
   doors: Door[];
   surfaces: Surface[];
+  lightOf: (room: Room) => RoomLight;
 }
 
 const WALL = 16;
 const FLAT = 9;
 const SMALL = 12;
 const SKYLIGHT_DEPTH = 0.55;
-const CORNER_MARGIN = 0.55;
+/** Left free by the museum at the ends of a wall. */
+export const CORNER_MARGIN = 0.55;
 const MIN_SPAN = 1.3;
+/** Lower walls than this carry nothing unless it is put there by hand. */
+const LOW_WALL = 2.1;
 
 /** The building as it stands for one exhibition: rooms in use, and no spare wall without a picture. */
 export function openRooms(plan: FloorPlan, open: ReadonlySet<string>, bare: ReadonlySet<string> = new Set()): { rooms: Room[]; doors: Door[] } {
@@ -163,7 +179,7 @@ export function buildBuilding(
       { axis: jambAxis, sign: -1, d: to, u0: p0, u1: p1, v0: 0, v1: height, ...reveal },
     );
   }
-  return { plan, rooms, doors, surfaces };
+  return { plan, rooms, doors, surfaces, lightOf };
 }
 
 /** Splits a surface with holes into solid rectangles. */
@@ -206,35 +222,43 @@ function opposite(room: Room, { axis, sign, d }: Pick<Wall, 'axis' | 'sign' | 'd
   return across.map(({ at, u0, u1 }) => ({ distance: (at - d) * sign, u0, u1 })).filter((o) => o.distance > -1e-6);
 }
 
-/** Stretches of one room that can carry pictures, in the order a visitor walks them. */
-export function hangingSpans(room: Room, doors: Door[], title: TitlePlace | null = null): HangingSpan[] {
-  const spans: HangingSpan[] = [];
-  const add = (wall: Wall, openings: Door[], margin: number, spare: boolean, self?: Area) => {
+/** Every wall of a room that can carry pictures, in the order a visitor walks them. */
+export function facesOf(room: Room, doors: Door[], title: TitlePlace | null = null): Face[] {
+  const face = (wall: Wall, height: number, openings: Door[], partition: number | null = null): Face => {
+    const self = partition === null ? undefined : room.partitions[partition];
     const facing = opposite(room, wall, self);
     const blocked = [
       ...openings,
       ...facing.filter((o) => o.distance < TIGHT).map((o) => ({ from: o.u0, to: o.u1 })),
       ...(title && title.axis === wall.axis && title.sign === wall.sign && title.d === wall.d ? [{ from: title.u0, to: title.u1 }] : []),
-    ].filter((o) => o.to > wall.u0 && o.from < wall.u1);
-    const reverse = isReversed(wall);
-    const found = runs(wall, blocked).map(([from, to]): HangingSpan => {
+    ];
+    return {
+      ...wall, height, partition, spare: self?.spare ?? false, reverse: isReversed(wall),
+      across: facing.filter((o) => o.distance >= TIGHT),
+      blocked: blocked.filter((o) => o.to > wall.u0 && o.from < wall.u1).map(({ from, to }) => ({ from, to })),
+    };
+  };
+  return [
+    ...room.walls.map((wall) => face(wall, room.height, doorsOn(doors, room.id, wall))),
+    ...room.partitions.flatMap((p, i) => sidesOf(p).map((wall) => face(wall, p.height, [], i))),
+  ];
+}
+
+/** The two long sides of a free-standing wall. */
+export const sidesOf = (p: Area): Wall[] =>
+  depth(p) > width(p)
+    ? [{ axis: 0, sign: -1, d: p.x0, u0: p.z0, u1: p.z1 }, { axis: 0, sign: 1, d: p.x1, u0: p.z0, u1: p.z1 }]
+    : [{ axis: 2, sign: -1, d: p.z0, u0: p.x0, u1: p.x1 }, { axis: 2, sign: 1, d: p.z1, u0: p.x0, u1: p.x1 }];
+
+/** Stretches of these walls that are long enough for pictures, clear of what `taken` says hangs there already. */
+export function hangingSpans(faces: Face[], taken: (face: Face) => Stretch[] = () => []): HangingSpan[] {
+  return faces.filter((f) => f.height >= LOW_WALL).flatMap((face) => {
+    const margin = face.partition === null ? CORNER_MARGIN : 0.35;
+    const found = runs(face, [...face.blocked, ...taken(face)]).map(([from, to]): HangingSpan => {
       const u0 = from + margin;
       const u1 = to - margin;
-      const across = facing.filter((o) => o.distance >= TIGHT);
-      return { roomId: room.id, axis: wall.axis, sign: wall.sign, d: wall.d, u0, u1, reverse, spare, across, clear: clearance(across, u0, u1, 1) };
+      return { face, u0, u1, clear: clearance(face.across, u0, u1, 1) };
     });
-    spans.push(...(reverse ? found.reverse() : found));
-  };
-
-  for (const wall of room.walls) add(wall, doorsOn(doors, room.id, wall), CORNER_MARGIN, false);
-  for (const p of room.partitions) {
-    if (depth(p) > width(p)) {
-      add({ axis: 0, sign: -1, d: p.x0, u0: p.z0, u1: p.z1 }, [], 0.35, p.spare, p);
-      add({ axis: 0, sign: 1, d: p.x1, u0: p.z0, u1: p.z1 }, [], 0.35, p.spare, p);
-    } else {
-      add({ axis: 2, sign: -1, d: p.z0, u0: p.x0, u1: p.x1 }, [], 0.35, p.spare, p);
-      add({ axis: 2, sign: 1, d: p.z1, u0: p.x0, u1: p.x1 }, [], 0.35, p.spare, p);
-    }
-  }
-  return spans.filter((s) => s.u1 - s.u0 >= MIN_SPAN);
+    return (face.reverse ? found.reverse() : found).filter((s) => s.u1 - s.u0 >= MIN_SPAN);
+  });
 }

@@ -6,8 +6,14 @@ import type { Plan } from '../src/museum/plan.ts';
 export const original = (): Plan => JSON.parse(readFileSync(new URL('../../backend/src/original-plan.json', import.meta.url), 'utf8'));
 
 const SHAPES = [[3000, 2000], [2000, 3000], [2000, 2000], [4000, 1700], [1600, 2000]] as const;
-export const photos = (n: number, roomId: string | null = null): Hangable[] =>
-  Array.from({ length: n }, (_, i) => ({ id: `${roomId}-${i}`, width: SHAPES[i % 5]![0], height: SHAPES[i % 5]![1], roomId }));
+export const photos = (n: number, name = 'photo'): Hangable[] =>
+  Array.from({ length: n }, (_, i) => ({ id: `${name}-${i}`, width: SHAPES[i % 5]![0], height: SHAPES[i % 5]![1] }));
+
+/** The same plan with these photographs given to a room. */
+export const housed = (plan: Plan, roomId: string, list: Hangable[]): Plan => ({
+  ...plan,
+  rooms: plan.rooms.map((r) => (r.id === roomId ? { ...r, photos: [...r.photos, ...list.map(({ id }) => ({ id, place: null, frame: null }))] } : r)),
+});
 
 /** Repeatable randomness. */
 export function dice(seed: number): (sides: number) => number {

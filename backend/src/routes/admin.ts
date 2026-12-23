@@ -9,10 +9,10 @@ import { config } from '../config.ts';
 import { EXIF_FIELDS } from '../exif.ts';
 import { UnsupportedImageError } from '../images.ts';
 import {
-  arrangePhotos,
   createPhoto,
   deletePhotos,
   listPhotos,
+  orderPhotos,
   toAdmin,
   updatePhotos,
   type PhotoPatch,
@@ -25,7 +25,6 @@ import { exhibition } from './public.ts';
 
 const uuid = { type: 'string', format: 'uuid' } as const;
 const ids = { type: 'array', items: uuid, minItems: 1, maxItems: 2000 } as const;
-const roomId = { type: ['string', 'null'], pattern: '^[a-z0-9-]{1,40}$' } as const;
 
 const patch = {
   type: 'object',
@@ -33,8 +32,8 @@ const patch = {
   properties: {
     title: { type: 'string', maxLength: 200 },
     caption: { type: 'string', maxLength: 2000 },
-    roomId,
     visible: { type: 'boolean' },
+    held: { type: 'boolean' },
     showExif: { type: 'boolean' },
     exifEdits: {
       type: 'object',
@@ -50,10 +49,14 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/photos', async () => (await listPhotos()).map(toAdmin));
 
-  /** Accepts any number of files. One bad file is reported without failing the rest. */
-  app.post<{ Querystring: { roomId?: string } }>(
+  /**
+   * Accepts any number of files. One bad file is reported without failing the
+   * rest. `held` keeps them from visitors until the draft is published: they are
+   * meant for one of its rooms.
+   */
+  app.post<{ Querystring: { held?: boolean } }>(
     '/photos',
-    { schema: { querystring: { type: 'object', properties: { roomId: { type: 'string', pattern: '^[a-z0-9-]{1,40}$' } } } } },
+    { schema: { querystring: { type: 'object', properties: { held: { type: 'boolean' } } } } },
     async (request, reply) => {
       const created = [];
       const failed: { name: string; error: string }[] = [];
@@ -67,7 +70,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
             failed.push({ name, error: `Larger than the ${config.maxUploadBytes / 1048576} MB limit.` });
             continue;
           }
-          created.push(toAdmin(await createPhoto({ file: temp, originalName: name, roomId: request.query.roomId ?? null })));
+          created.push(toAdmin(await createPhoto({ file: temp, originalName: name, held: request.query.held ?? false })));
         } catch (error) {
           if (!(error instanceof UnsupportedImageError)) request.log.error(error);
           failed.push({
@@ -105,25 +108,11 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     async (request) => ({ deleted: await deletePhotos(request.body.ids) }),
   );
 
-  app.put<{ Body: { items: { id: string; roomId: string | null }[] } }>(
-    '/arrangement',
-    {
-      schema: {
-        body: {
-          type: 'object',
-          required: ['items'],
-          properties: {
-            items: {
-              type: 'array',
-              maxItems: 5000,
-              items: { type: 'object', required: ['id', 'roomId'], properties: { id: uuid, roomId } },
-            },
-          },
-        },
-      },
-    },
+  app.put<{ Body: { ids: string[] } }>(
+    '/photos/order',
+    { schema: { body: { type: 'object', required: ['ids'], properties: { ids: { ...ids, maxItems: 5000 } } } } },
     async (request) => {
-      await arrangePhotos(request.body.items);
+      await orderPhotos(request.body.ids);
       return { ok: true };
     },
   );
@@ -152,7 +141,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   app.get('/plan/original', async () => JSON.parse(ORIGINAL_PLAN) as Plan);
 
   // A draft may be unfinished, so only its shape is checked.
-  app.put<{ Body: Plan }>('/plan', { schema: { body: planSchema }, bodyLimit: 1048576 }, async (request) => {
+  app.put<{ Body: Plan }>('/plan', { schema: { body: planSchema }, bodyLimit: 4194304 }, async (request) => {
     await touchMusic(await saveDraft(request.body));
     return { fault: faultIn(request.body) };
   });
@@ -170,7 +159,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   /** The museum as it would be if the draft were published. */
-  app.get('/preview', async () => exhibition((await getPlans()).draft));
+  app.get('/preview', async () => exhibition((await getPlans()).draft, 'visible'));
 
   /** Only stores the file. It plays once a room in the plan asks for it. */
   app.post('/music', async (request, reply) => {

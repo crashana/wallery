@@ -11,6 +11,19 @@
 .link { border: 0; background: none; padding: 0; text-decoration: underline; text-underline-offset: 0.18em; }
 .note { color: var(--ink-2); font-size: 0.92rem; }
 .pair { display: flex; gap: 0.6rem; }
+
+.section { border-top: 1px solid var(--line); }
+.section:last-of-type { border-bottom: 1px solid var(--line); }
+.section summary { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 0.6rem; min-height: 2.7rem; background: var(--card); cursor: pointer; list-style: none; }
+.section summary::-webkit-details-marker { display: none; }
+.section summary::after { content: ''; flex: none; width: 0.45rem; height: 0.45rem; margin: -0.2rem 0.25rem 0 0.1rem; border: solid var(--ink-2); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform 0.15s; }
+.section[open] > summary::after { margin-top: 0.2rem; transform: rotate(-135deg); }
+.section summary:hover h3 { text-decoration: underline; text-underline-offset: 0.18em; }
+.section summary:focus-visible { outline: 3px solid var(--mark); outline-offset: -3px; box-shadow: none; }
+.section h3 { margin-right: auto; font-size: 0.95rem; font-weight: 680; white-space: nowrap; }
+.section .now { min-width: 0; color: var(--ink-2); font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.section-body { padding: 0.4rem 0 1.3rem; }
+.section-body > :first-child { margin-top: 0; }
 .error { color: var(--danger); }
 
 .signin { min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; }
@@ -39,6 +52,7 @@
 .workspace.dropping main { box-shadow: inset 0 0 0 4px var(--mark); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; min-height: 2.6rem; margin-bottom: 1.2rem; }
 .toolbar select { width: auto; }
+.toolbar-end { display: flex; align-items: center; gap: 0.7rem; margin-left: auto; }
 
 .empty { max-width: 34rem; padding: 14vh 0; display: grid; gap: 1rem; }
 .empty h2 { font-size: 2.6rem; line-height: 1.05; font-weight: 720; letter-spacing: -0.03em; }
@@ -64,18 +78,17 @@
 .editor { position: sticky; top: 3.7rem; align-self: start; height: calc(100vh - 3.7rem); overflow-y: auto; padding: 1rem 1.5rem 3rem; background: var(--card); border-left: 1px solid var(--line); }
 .editor-head { display: flex; justify-content: space-between; margin-bottom: 0.8rem; color: var(--ink-2); font-size: 0.9rem; }
 .editor > img { display: block; max-width: 100%; max-height: 17rem; width: auto; height: auto; margin: 0 auto 1rem; background-size: cover; }
-.editor > label:not(.check) { display: block; margin: 0.9rem 0 0.25rem; font-weight: 580; }
+.editor .section-body > label:not(.check) { display: block; margin: 0.9rem 0 0.25rem; font-weight: 580; }
+.editor .section-body > label:first-child { margin-top: 0; }
 .editor label span { color: var(--ink-3); font-weight: 400; }
 .editor .pair { margin-top: 0.6rem; }
 .editor .pair .button { flex: 1; padding: 0.4rem; font-weight: 520; }
 .check { display: flex; align-items: center; gap: 0.55rem; margin: 1rem 0; font-weight: 580; }
-.editor fieldset { margin: 1.4rem 0 0; padding: 1rem 0 0; border: 0; border-top: 1px solid var(--line); }
-.editor legend { float: left; padding: 0; width: 100%; font-weight: 680; font-size: 1.05rem; }
-.editor fieldset .check { clear: both; padding-top: 0.6rem; margin: 0 0 0.8rem; }
+.editor .section-body > .check { margin: 0 0 0.8rem; }
 .exif-row { display: grid; grid-template-columns: 6rem 1fr 1.1rem; align-items: center; gap: 0.25rem 0.6rem; margin-bottom: 0.45rem; font-size: 0.93rem; }
 .exif-row.off input:not([type='checkbox']) { color: var(--ink-3); }
 .exif-row .link { grid-column: 2; justify-self: start; font-size: 0.82rem; color: var(--ink-2); text-align: left; margin-bottom: 0.3rem; }
-.editor .file { margin: 1.5rem 0 0.9rem; overflow-wrap: anywhere; }
+.editor .file { margin: 1rem 0 0.9rem; overflow-wrap: anywhere; }
 
 .uploads { position: fixed; right: 1.4rem; bottom: 1.4rem; z-index: 8; width: 23rem; max-width: calc(100vw - 2rem); padding: 0.9rem 1.1rem; background: var(--white); border-radius: 4px; box-shadow: 0 8px 36px rgb(0 0 0 / 0.22); }
 .uploads header { display: flex; justify-content: space-between; }
@@ -99,6 +112,7 @@ dialog .pair { justify-content: flex-end; margin-top: 1.3rem; }
 .texts label input, .texts label textarea { font-weight: 400; }
 
 @media (max-width: 900px) {
+  .section summary { position: static; }
   .topbar { flex-wrap: wrap; }
   .topbar nav { order: 5; margin: 0; width: 100%; }
   .workspace.with-editor { grid-template-columns: 1fr; }

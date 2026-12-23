@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { nearestPart, WIDEST } from '../hang.ts';
 import type { Artwork } from '../types.ts';
 
 type Level = 'medium' | 'large';
@@ -43,6 +44,11 @@ function toTexture(bitmap: ImageBitmap, anisotropy: number): THREE.Texture {
   // The GPU has its own copy after the first upload.
   texture.onUpdate = () => bitmap.close();
   return texture;
+}
+
+function distanceTo(art: Artwork, viewer: THREE.Vector3): number {
+  const { x, z } = nearestPart(art, viewer);
+  return Math.hypot(x - viewer.x, z - viewer.z);
 }
 
 /**
@@ -110,11 +116,16 @@ export class TextureStreamer {
     if (this.pending.size >= CONCURRENT) return;
     let best: Request | null = null;
     let bestScore = Infinity;
-    for (const slot of this.slots.values()) {
+    const seen = [...this.slots.values()].map((slot) => ({ slot, distance: distanceTo(slot.art, viewer), focused: slot.art.photo.id === focusId }));
+    // No more than can be kept, or they would push each other out again and again.
+    const close = new Set(
+      // Wider pictures show their pixels from further away.
+      seen.filter(({ slot, distance, focused }) => focused || distance < LARGE_WITHIN * Math.max(1, slot.art.w / WIDEST))
+        .sort((a, b) => Number(b.focused) - Number(a.focused) || a.distance - b.distance).slice(0, MAX_LARGE).map(({ slot }) => slot),
+    );
+    for (const { slot, distance, focused } of seen) {
       const { art } = slot;
-      const distance = Math.hypot(art.x - viewer.x, art.z - viewer.z);
-      const focused = art.photo.id === focusId;
-      const wantsLarge = focused || distance < LARGE_WITHIN;
+      const wantsLarge = close.has(slot);
       if (wantsLarge) slot.usedAt = now;
       const level: Level | null = !slot.loaded.medium ? 'medium' : wantsLarge && !slot.loaded.large ? 'large' : null;
       if (!level || this.pending.has(`${art.photo.id}/${level}`)) continue;

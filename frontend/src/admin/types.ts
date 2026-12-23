@@ -3,6 +3,8 @@ import type { ExifField, ExifValues, Photo } from '../museum/types.ts';
 
 export interface AdminPhoto extends Photo {
   visible: boolean;
+  /** Added to a room of the draft: visitors see it once that is published. */
+  held: boolean;
   originalName: string;
   exifFile: ExifValues;
   exifEdits: ExifValues;
@@ -11,7 +13,7 @@ export interface AdminPhoto extends Photo {
   isSample: boolean;
 }
 
-export type PhotoPatch = Partial<Pick<AdminPhoto, 'title' | 'caption' | 'roomId' | 'visible' | 'showExif' | 'exifEdits' | 'exifHidden'>>;
+export type PhotoPatch = Partial<Pick<AdminPhoto, 'title' | 'caption' | 'visible' | 'held' | 'showExif' | 'exifEdits' | 'exifHidden'>>;
 
 export interface Settings {
   title: string;

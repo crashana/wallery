@@ -2,6 +2,7 @@ import { useThree } from '@react-three/fiber';
 import { useMemo } from 'react';
 import type * as THREE from 'three';
 import type { Building } from '../building.ts';
+import { needsLightInk } from '../lighting/presets.ts';
 import { doorSign, doorsOn, TITLE, titlePlace, type Door, type Room, type TitlePlace } from '../plan.ts';
 import { facing, isReversed } from '../shape.ts';
 import type { Exhibition } from '../types.ts';
@@ -26,12 +27,14 @@ function draw(renderer: THREE.WebGLRenderer, width: number, height: number, dens
 }
 
 const INK = '#171615';
+/** On dark walls, and in the dark. */
+const CHALK = '#ece9e2';
 
 /** The exhibition's title and introduction, as vinyl lettering on the wall visitors face first. */
-function titlePanel(renderer: THREE.WebGLRenderer, { title, subtitle, intro, photos }: Exhibition): Panel {
+function titlePanel(renderer: THREE.WebGLRenderer, { title, subtitle, intro, photos }: Exhibition, ink: string): Panel {
   const { width, height } = TITLE;
   return draw(renderer, width, height, 420, (ctx) => {
-    ctx.fillStyle = INK;
+    ctx.fillStyle = ink;
     let size = 1.42;
     const font = (s: number) => `720 ${s}px ${FACE}`;
     ctx.letterSpacing = '-0.03px';
@@ -57,9 +60,9 @@ function titlePanel(renderer: THREE.WebGLRenderer, { title, subtitle, intro, pho
   });
 }
 
-function signPanel(renderer: THREE.WebGLRenderer, name: string, width: number): Panel {
+function signPanel(renderer: THREE.WebGLRenderer, name: string, width: number, ink: string): Panel {
   return draw(renderer, width, 0.34, 300, (ctx) => {
-    ctx.fillStyle = INK;
+    ctx.fillStyle = ink;
     ctx.font = `620 0.235px ${FACE}`;
     ctx.fillText(clip(ctx, name, width - 0.1), 0.01, 0.24);
   });
@@ -77,7 +80,7 @@ function Lettering({ panel, position, yaw, scale = 1 }: { panel: Panel; position
 const OFF = 0.004;
 
 /** A room's name above the opening that leads to it, left-aligned with it as the visitor sees it. */
-function sign(gl: THREE.WebGLRenderer, doors: Door[], door: Door, side: 0 | 1, room: Room, next: Room, title: TitlePlace | null) {
+function sign(gl: THREE.WebGLRenderer, doors: Door[], door: Door, side: 0 | 1, room: Room, next: Room, title: TitlePlace | null, ink: string) {
   const wall = room.walls.find((w) => doorsOn([door], room.id, w).length);
   if (!wall) return null;
   // Beside the title, a lone doorway explains itself.
@@ -90,13 +93,14 @@ function sign(gl: THREE.WebGLRenderer, doors: Door[], door: Door, side: 0 | 1, r
   const u = isReversed(orientation) ? door.to - width / 2 : door.from + width / 2;
   const plane = door.planes[side] + orientation.sign * OFF;
   const position: [number, number, number] = door.axis === 'x' ? [plane, y, u] : [u, y, plane];
-  return { key: `${door.id}-${side}`, panel: signPanel(gl, next.name, width), position, yaw };
+  return { key: `${door.id}-${side}`, panel: signPanel(gl, next.name, width, ink), position, yaw };
 }
 
 export function WallText({ exhibition, building }: { exhibition: Exhibition; building: Building }) {
   const gl = useThree((s) => s.gl);
-  const { plan, rooms, doors } = building;
-  const panel = useMemo(() => titlePanel(gl, exhibition), [gl, exhibition]);
+  const { plan, rooms, doors, lightOf } = building;
+  const inkIn = (room: Room, underLamps: boolean) => (needsLightInk(room.finish, lightOf(room), underLamps) ? CHALK : INK);
+  const panel = useMemo(() => titlePanel(gl, exhibition, inkIn(plan.entrance, true)), [gl, exhibition, building]);
   const title = useMemo(() => titlePlace(plan), [plan]);
 
   const signs = useMemo(
@@ -105,10 +109,10 @@ export function WallText({ exhibition, building }: { exhibition: Exhibition; bui
         ([0, 1] as const).flatMap((side) => {
           const [room, next] = [door.rooms[side], door.rooms[1 - side]!].map((id) => rooms.find((r) => r.id === id)!);
           // The way out needs no announcement.
-          return next!.id === plan.entrance.id ? [] : (sign(gl, doors, door, side, room!, next!, title) ?? []);
+          return next!.id === plan.entrance.id ? [] : (sign(gl, doors, door, side, room!, next!, title, inkIn(room!, false)) ?? []);
         }),
       ),
-    [doors, gl, plan, rooms, title],
+    [building, gl, title],
   );
 
   const middle = title && (title.u0 + title.u1) / 2;

@@ -5,10 +5,12 @@
  */
 
 import type { LightingId } from './lighting/presets.ts';
-import { boundsOf, contains, isReversed, tilesOf, wallLoops, type Area, type Wall } from './shape.ts';
+import { boundsOf, contains, facing, isReversed, tilesOf, wallLoops, type Area, type Wall } from './shape.ts';
 
 export type { Area } from './shape.ts';
-export type Finish = 'plaster' | 'warm' | 'concrete';
+export type Finish =
+  | 'plaster' | 'warm' | 'grey' | 'charcoal' | 'green' | 'blue' | 'red'
+  | 'concrete' | 'board' | 'brick' | 'whitebrick' | 'travertine' | 'oak' | 'walnut' | 'steel';
 export type FrameStyle = 'mat' | 'black' | 'float';
 
 /** A free-standing wall. */
@@ -25,6 +27,28 @@ export interface Music {
   volume: number;
 }
 
+/** Where a photograph hangs, in the coordinates of the plan. */
+export interface Place {
+  /** The wall, as in `Wall`. */
+  axis: 0 | 2;
+  sign: 1 | -1;
+  d: number;
+  /** Centre of the image: along the wall, and above the floor. */
+  u: number;
+  y: number;
+  /** Width of the image without its frame. The height follows from the photograph. */
+  w: number;
+}
+
+/** A photograph that belongs to a room. */
+export interface Hung {
+  id: string;
+  /** Null leaves it to the museum to find a place in the room. */
+  place: Place | null;
+  /** Null for the frame the rest of the room has. */
+  frame: FrameStyle | null;
+}
+
 export interface RoomPlan {
   id: string;
   name: string;
@@ -34,16 +58,20 @@ export interface RoomPlan {
   finish: Finish;
   /** Whether photographs hang here. */
   hangs: boolean;
+  /** Whether photographs that belong to no room may hang here too. */
+  automatic: boolean;
   /** Open to visitors even with nothing on the walls. */
   keepOpen: boolean;
   frame: FrameStyle;
-  /** Typical print area in m² before the hang is scaled to fit. */
+  /** Typical print area in m², for photographs without a place of their own. */
   printArea: number;
   lighting: LightingId;
   /** 1 is as bright as the light was designed. */
   brightness: number;
   /** Plays for as long as someone is in the room. */
   music: Music | null;
+  /** In the order they are walked past. */
+  photos: Hung[];
   /** The lighting decides whether they are open. */
   skylights: Area[];
   partitions: Partition[];
@@ -169,6 +197,18 @@ export function layOut(plan: Plan): FloorPlan {
   });
   const final = new Map(rooms.map((r) => [r.id, r]));
   return { rooms, doors, start: plan.start, entrance: final.get(entrance.id)!, room: (id) => final.get(id), wayIn };
+}
+
+/** Just inside a room's door, looking in. */
+export function doorstep(plan: FloorPlan, room: Room): Start {
+  const door = plan.wayIn.get(room.id);
+  if (!door) return plan.start;
+  const sign = doorSign(door, 1);
+  const inside = door.planes[1] + sign * 1.1;
+  const middle = (door.from + door.to) / 2;
+  // Looking away from the wall means looking the way it faces.
+  const yaw = facing({ axis: door.axis === 'x' ? 0 : 2, sign }) + Math.PI;
+  return door.axis === 'x' ? { x: inside, z: middle, yaw } : { x: middle, z: inside, yaw };
 }
 
 export const isReachable = (plan: FloorPlan, id: string): boolean => id === plan.entrance.id || plan.wayIn.has(id);

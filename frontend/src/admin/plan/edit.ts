@@ -1,8 +1,10 @@
 /**
  * Changes to a floor plan. Every function takes a plan and returns a new one in
- * which doors, skylights, benches and the entrance still fit the rooms.
+ * which doors, skylights, benches, photographs and the entrance still fit the rooms.
  */
-import { isReachable, layOut, WALL_THICKNESS, type Area, type Door, type Partition, type Plan, type RoomPlan } from '../../museum/plan.ts';
+import { sidesOf } from '../../museum/building.ts';
+import { nearestWall } from '../../museum/hang.ts';
+import { isReachable, layOut, WALL_THICKNESS, type Area, type Door, type Hung, type Partition, type Place, type Plan, type RoomPlan } from '../../museum/plan.ts';
 import { boundsOf, contains, depth, isOnePiece, overlap, tilesOf, wallLoops, width, type Wall } from '../../museum/shape.ts';
 
 export const GRID = 0.2;
@@ -234,6 +236,35 @@ function fitItem<A extends Area>(parts: Area[], item: A): A | null {
   return fits.sort((a, b) => away(a) - away(b))[0] ?? null;
 }
 
+// Photographs stay on the wall they hang on. Whether they still fit there, clear of doors and of each other, is for the hang to say.
+
+const along = (p: Place, by: number, d = p.d): Place => ({ ...p, u: tidy(p.u + by), d: tidy(d) });
+
+const shiftPlace = (p: Place, dx: number, dz: number): Place => (p.axis === 0 ? along(p, dz, p.d + dx) : along(p, dx, p.d + dz));
+
+const onSide = (from: Area) => {
+  const walls = sidesOf(from);
+  return (p: Place) => walls.some((w) => w.axis === p.axis && w.sign === p.sign && w.d === p.d && p.u >= w.u0 && p.u <= w.u1);
+};
+
+/** Takes the photographs on a free-standing wall along with it, or leaves them to the museum when it goes. */
+function carry(photos: Hung[], from: Area, to: Area | null): Hung[] {
+  const isOnIt = onSide(from);
+  const sides = to && sidesOf(to);
+  const follow = (p: Place): Place | null => {
+    const side = sides?.find((w) => w.sign === p.sign);
+    if (!side) return null;
+    const [a0, a1] = p.axis === 0 ? [from.z0, from.z1] : [from.x0, from.x1];
+    if (side.axis === p.axis) {
+      // Moved, it takes them along. Made longer or shorter, it does not.
+      const by = tidy(side.u0 - a0) === tidy(side.u1 - a1) ? side.u0 - a0 : 0;
+      return along(p, by, side.d);
+    }
+    return { ...along(p, (side.u0 + side.u1 - a0 - a1) / 2, side.d), axis: side.axis };
+  };
+  return photos.map((h) => (h.place && isOnIt(h.place) ? { ...h, place: follow(h.place) } : h));
+}
+
 /** Keeps the entrance on the floor of the room it was in, or of any other. */
 function fitStart(plan: Plan, before?: Plan): Plan {
   const { start } = plan;
@@ -246,7 +277,7 @@ function fitStart(plan: Plan, before?: Plan): Plan {
   return { ...plan, start: { ...start, ...at } };
 }
 
-const withRoom = (plan: Plan, id: string, change: (room: RoomPlan) => RoomPlan): Plan => ({
+export const withRoom = (plan: Plan, id: string, change: (room: RoomPlan) => RoomPlan): Plan => ({
   ...plan,
   rooms: plan.rooms.map((r) => (r.id === id ? change(r) : r)),
 });
@@ -261,13 +292,23 @@ export const changeRoom = (plan: Plan, id: string, change: Partial<Omit<RoomPlan
 
 /** New walls for a room; everything in it is made to fit. */
 export function reshape(plan: Plan, id: string, parts: Area[]): Plan {
-  const next = withRoom(plan, id, (r) => ({
-    ...r,
-    parts,
-    skylights: skylightsFor(parts),
-    partitions: r.partitions.flatMap((p) => fitItem<Partition>(parts, p) ?? []),
-    benches: r.benches.flatMap((b) => fitItem(parts, b) ?? []),
-  }));
+  const walls = wallLoops(parts).flat();
+  const next = withRoom(plan, id, (r) => {
+    const partitions = r.partitions.map((p) => fitItem<Partition>(parts, p));
+    const onPartition = r.partitions.map(onSide);
+    const outside = r.photos.map((h) => {
+      const wall = h.place && !onPartition.some((test) => test(h.place!)) && nearestWall(walls, h.place);
+      return wall ? { ...h, place: { ...h.place!, d: wall.d } } : h;
+    });
+    return {
+      ...r,
+      parts,
+      skylights: skylightsFor(parts),
+      partitions: partitions.filter((p) => p !== null),
+      benches: r.benches.flatMap((b) => fitItem(parts, b) ?? []),
+      photos: r.partitions.reduce((photos, p, i) => carry(photos, p, partitions[i]!), outside),
+    };
+  });
   return connect(fitDoors(fitStart(next, plan)), id);
 }
 
@@ -281,6 +322,7 @@ export function moveRoom(plan: Plan, id: string, dx: number, dz: number): Plan {
     skylights: r.skylights.map((s) => shift(s, dx, dz)),
     partitions: r.partitions.map((p) => shift(p, dx, dz)),
     benches: r.benches.map((b) => shift(b, dx, dz)),
+    photos: r.photos.map((h) => ({ ...h, place: h.place && shiftPlace(h.place, dx, dz) })),
   }));
   return connect(fitDoors(carries ? { ...next, start: { ...start, x: tidy(start.x + dx), z: tidy(start.z + dz) } } : next), id);
 }
@@ -296,8 +338,8 @@ function freshName(plan: Plan): string {
 function freshRoom(name: string, part: Area): RoomPlan {
   const size = width(part) * depth(part);
   return {
-    id: newId('room'), name, parts: [part], height: size > 180 ? 5.4 : 4.4, finish: 'plaster', hangs: true, keepOpen: false,
-    frame: 'black', printArea: size < 45 ? 0.9 : size > 180 ? 1.9 : 1.3, lighting: 'daylight', brightness: 1, music: null,
+    id: newId('room'), name, parts: [part], height: size > 180 ? 5.4 : 4.4, finish: 'plaster', hangs: true, automatic: true, keepOpen: false,
+    frame: 'black', printArea: size < 45 ? 0.9 : size > 180 ? 1.9 : 1.3, lighting: 'daylight', brightness: 1, music: null, photos: [],
     skylights: skylightsFor([part]), partitions: [], benches: [],
   };
 }
@@ -342,11 +384,16 @@ export function addItem(plan: Plan, kind: Item, at: Area): [Plan, { room: string
 export const changeItem = (plan: Plan, kind: Item, id: string, index: number, change: Partial<Partition>): Plan =>
   withRoom(plan, id, (r) => {
     const list = r[kind].map((item, i) => (i === index ? { ...item, ...change } : item));
-    return isInside(r.parts, list[index]!) ? { ...r, [kind]: list } : r;
+    if (!isInside(r.parts, list[index]!)) return r;
+    return { ...r, [kind]: list, photos: kind === 'partitions' ? carry(r.photos, r.partitions[index]!, list[index]!) : r.photos };
   });
 
 export const removeItem = (plan: Plan, kind: Item, id: string, index: number): Plan =>
-  withRoom(plan, id, (r) => ({ ...r, [kind]: r[kind].filter((_, i) => i !== index) }));
+  withRoom(plan, id, (r) => ({
+    ...r,
+    [kind]: r[kind].filter((_, i) => i !== index),
+    photos: kind === 'partitions' ? carry(r.photos, r.partitions[index]!, null) : r.photos,
+  }));
 
 export const moveStart = (plan: Plan, x: number, z: number): Plan => {
   const at = { x: onGrid(x, 0.1), z: onGrid(z, 0.1) };

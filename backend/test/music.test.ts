@@ -17,7 +17,7 @@ const upload = async (content: string) => {
 const onDisk = (src: string) => path.join(data, 'public', src.slice('/media/'.length));
 const exists = (file: string) => fs.access(file).then(() => true, () => false);
 const playing = (...tracks: string[]) =>
-  ({ rooms: tracks.map((src) => ({ id: 'a', name: 'A', parts: [], music: { src, volume: 1 } })), doors: [], start: { x: 0, z: 0, yaw: 0 } }) as Plan;
+  ({ rooms: tracks.map((src) => ({ id: 'a', name: 'A', parts: [], photos: [], music: { src, volume: 1 } })), doors: [], start: { x: 0, z: 0, yaw: 0 } }) as Plan;
 
 test('music is recognised by content', () => {
   assert.equal(audioFormat(Buffer.from('ID3\x04\x00\x00', 'latin1')), 'mp3');

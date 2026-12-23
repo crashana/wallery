@@ -1,19 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { FINISHES } from '../src/admin/plan/finishes.ts';
 import { buildBuilding, solidPieces } from '../src/museum/building.ts';
 import { hangExhibition } from '../src/museum/hang.ts';
-import { lightFor, PRESETS } from '../src/museum/lighting/presets.ts';
-import { layOut } from '../src/museum/plan.ts';
+import { ALBEDO, isDark, MATERIAL_INDEX } from '../src/museum/lighting/palette.ts';
+import { isClosed, lightFor, needsLightInk, PRESETS, type LightingId } from '../src/museum/lighting/presets.ts';
+import { layOut, type Finish } from '../src/museum/plan.ts';
 import { destinationFor } from '../src/museum/player/destination.ts';
 import { Picker } from '../src/museum/player/picking.ts';
 import { Walkable } from '../src/museum/walkable.ts';
-import { original, photos } from './plans.ts';
+import { housed, original, photos } from './plans.ts';
 
 const plan = layOut(original());
 const { rooms: ROOMS, doors: DOORS, start: START } = plan;
 /** Open even with nothing on the walls. */
 const ALWAYS_OPEN = new Set(['foyer', 'avenue']);
 const all = new Set(ROOMS.map((r) => r.id));
+const hangIn = (roomId: string, n: number, more = 0) => {
+  const list = photos(n, roomId);
+  return hangExhibition(layOut(housed(original(), roomId, list)), [...list, ...photos(more)]);
+};
 
 test('every photo hangs exactly once, in proportion, up to a full house', () => {
   for (const n of [0, 1, 2, 5, 9, 24, 60, 100, 130, 220]) {
@@ -49,27 +55,31 @@ test('pictures never overlap each other, a doorway or a corner', () => {
 });
 
 test('explicit rooms are honoured and rooms with nothing in them are sealed', () => {
-  const { artworks, open } = hangExhibition(plan, [...photos(4), ...photos(3, 'after-dark')]);
+  const { artworks, open } = hangIn('after-dark', 3, 4);
   assert.equal(artworks.filter((a) => a.roomId === 'after-dark').length, 3);
   assert.deepEqual([...open].sort(), ['after-dark', 'avenue', 'foyer']);
 });
 
 test('free-standing walls come down when nothing hangs on them', () => {
-  const few = hangExhibition(plan, photos(3, 'square'));
+  const few = hangIn('square', 3);
   assert.ok(few.bare.has('square'));
   assert.ok(buildBuilding(plan, few.open, few.bare).rooms.every((r) => r.id !== 'square' || !r.partitions.length));
-  assert.ok(!hangExhibition(plan, photos(24, 'square')).bare.has('square'));
+  assert.ok(!hangIn('square', 24).bare.has('square'));
 });
 
 test('an overfull room spills into others before anything is left out', () => {
-  const { artworks, unplaced } = hangExhibition(plan, photos(45, 'strangers'));
+  const { artworks, unplaced } = hangIn('strangers', 45);
   assert.equal(unplaced.length, 0);
   assert.ok(artworks.some((a) => a.roomId !== 'strangers'));
   assert.ok(hangExhibition(plan, photos(600)).unplaced.length > 0);
 });
 
 test('an unknown room falls back to automatic placement', () => {
-  assert.equal(hangExhibition(plan, photos(3, 'demolished')).artworks.length, 3);
+  const list = photos(3);
+  assert.equal(hangExhibition(layOut(housed(original(), 'demolished', list)), list).artworks.length, 3);
+  // The same goes for a room that takes no photographs.
+  const { artworks } = hangExhibition(layOut(housed(original(), 'foyer', list)), list);
+  assert.ok(artworks.length === 3 && artworks.every((a) => a.roomId !== 'foyer'));
 });
 
 test('solid pieces and holes together cover each surface exactly', () => {
@@ -132,7 +142,7 @@ test('rooms do not run into each other', () => {
 
 test('any room can be the only one in use: it opens straight off the foyer or the avenue', () => {
   for (const room of ROOMS.filter((r) => r.hangs)) {
-    const { open, artworks } = hangExhibition(plan, photos(3, room.id));
+    const { open, artworks } = hangIn(room.id, 3);
     assert.ok(artworks.every((a) => a.roomId === room.id));
     assert.deepEqual([...open].sort(), [...new Set([...ALWAYS_OPEN, room.id])].sort());
     assert.ok(ALWAYS_OPEN.has(room.id) || DOORS.some((d) => d.rooms[1] === room.id && ALWAYS_OPEN.has(d.rooms[0])), room.id);
@@ -148,7 +158,7 @@ test('each room takes the light it is given', () => {
       const light = lightFor({ lighting: id, brightness: 1.2 });
       const { surfaces } = buildBuilding(plan, all, undefined, (r) => (r === room ? light : lightFor(r)));
       const panels = surfaces.filter((s) => s.material === 'emitter' && s.u0 >= room.bounds.x0 && s.u1 <= room.bounds.x1 && s.v0 >= room.bounds.z0 && s.v1 <= room.bounds.z1);
-      assert.equal(panels.length, id === 'spotlights' ? 0 : room.skylights.length, `${room.id} ${id}`);
+      assert.equal(panels.length, isClosed(id) ? 0 : room.skylights.length, `${room.id} ${id}`);
       assert.ok(panels.every((s) => s.glow?.light === light.sky));
     }
   }
@@ -209,4 +219,30 @@ test('the top of a bench is not floor', () => {
   const to = { x: 0, y: 0.45 - 1.65, z: -1 - 1.4 };
   const length = Math.hypot(to.y, to.z);
   assert.equal(destinationFor(new Walkable(building), picker, eye, { x: 0, y: to.y / length, z: to.z / length }), null);
+});
+
+test('every wall and every light on offer can be drawn, and saved', async () => {
+  // Found when it runs: the image of the frontend is built without the backend.
+  const saved: { FINISHES: string[]; LIGHTING: string[] } = await import(new URL('../../backend/src/looks.ts', import.meta.url).href);
+  assert.deepEqual(FINISHES.map((f) => f.id).sort(), [...saved.FINISHES].sort());
+  assert.deepEqual(PRESETS.map((p) => p.id).sort(), [...saved.LIGHTING].sort());
+  // The shaders tell painted walls, other walls and everything else apart by their order.
+  const order = Object.entries(MATERIAL_INDEX).sort((a, b) => a[1] - b[1]).map(([name]) => name);
+  assert.equal(new Set(order).size, order.length);
+  assert.deepEqual(order.slice(0, FINISHES.length).sort(), FINISHES.map((f) => f.id).sort());
+  assert.equal(order[6], 'red');
+  assert.equal(order[FINISHES.length - 1], 'steel');
+  for (const [name, colour] of Object.entries(ALBEDO)) assert.ok(colour.every((c) => c >= 0 && c < 0.9), name);
+  assert.ok(isDark('charcoal') && isDark('brick') && !isDark('plaster') && !isDark('concrete') && !isDark('oak'));
+  for (const { id } of PRESETS) {
+    const { sky, panel, lamp, level } = lightFor({ lighting: id, brightness: 1.6 });
+    assert.equal(!sky, isClosed(id));
+    assert.ok([...panel, ...lamp, level].every((v) => v >= 0 && v < 3), id);
+    assert.ok(sky || level > 1, `${id}: a room without a sky has strong lamps`);
+  }
+  // Lettering: black by day, light on dark walls and in the dark, and black again on white under lamps.
+  const ink = (finish: Finish, lighting: LightingId, lamps = false) => needsLightInk(finish, lightFor({ lighting, brightness: 1 }), lamps);
+  assert.ok(!ink('plaster', 'daylight') && !ink('concrete', 'soft') && !ink('oak', 'golden'));
+  assert.ok(ink('charcoal', 'noon') && ink('brick', 'daylight', true) && ink('plaster', 'spotlights') && ink('concrete', 'neon') && ink('grey', 'darkroom'));
+  assert.ok(!ink('plaster', 'spotlights', true) && !ink('plaster', 'moonlight', true));
 });

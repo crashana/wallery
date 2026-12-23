@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { hangingRooms, type FloorPlan } from '../museum/plan.ts';
+import type { Room } from '../museum/plan.ts';
 import type { ExifField } from '../museum/types.ts';
+import { Section } from './Section.tsx';
 import type { AdminPhoto, PhotoPatch } from './types.ts';
 
 const FIELDS: { id: ExifField; label: string; example: string }[] = [
@@ -15,7 +16,7 @@ const FIELDS: { id: ExifField; label: string; example: string }[] = [
 ];
 
 /** Keeps typing local and saves when the field is left. */
-function Field({ value, onSave, id, placeholder, rows, maxLength }: {
+export function Field({ value, onSave, id, placeholder, rows, maxLength }: {
   value: string; onSave: (v: string) => void; id: string; placeholder?: string; rows?: number; maxLength: number;
 }) {
   const [draft, setDraft] = useState(value);
@@ -66,16 +67,19 @@ function ExifRow({ photo, field, save }: { photo: AdminPhoto; field: (typeof FIE
 
 interface Props {
   photo: AdminPhoto;
-  plan: FloorPlan;
+  /** The rooms it can be given. */
+  rooms: Room[];
+  room: string | null;
   hangsIn: string | null;
   saving: boolean;
   save: (patch: PhotoPatch) => void;
+  onRoom: (room: string | null) => void;
   move: (step: -1 | 1) => void;
   onDelete: () => void;
   onClose: () => void;
 }
 
-export function Editor({ photo, plan, hangsIn, saving, save, move, onDelete, onClose }: Props) {
+export function Editor({ photo, rooms, room, hangsIn, saving, save, onRoom, move, onDelete, onClose }: Props) {
   return (
     <aside className="editor" aria-label="Photograph details">
       <div className="editor-head">
@@ -84,30 +88,32 @@ export function Editor({ photo, plan, hangsIn, saving, save, move, onDelete, onC
       </div>
       <img src={photo.src.medium} width={photo.width} height={photo.height} alt="" style={{ backgroundImage: `url(${photo.placeholder})` }} />
 
-      <label htmlFor="title">Title</label>
-      <Field id="title" value={photo.title} placeholder="Untitled" maxLength={200} onSave={(title) => save({ title })} />
-      <label htmlFor="caption">Caption <span>optional</span></label>
-      <Field id="caption" rows={3} value={photo.caption} maxLength={2000} onSave={(caption) => save({ caption })} />
+      <Section id="editor-title" title="Title and caption" open now={photo.title || 'Untitled'}>
+        <label htmlFor="title">Title</label>
+        <Field id="title" value={photo.title} placeholder="Untitled" maxLength={200} onSave={(title) => save({ title })} />
+        <label htmlFor="caption">Caption <span>optional</span></label>
+        <Field id="caption" rows={3} value={photo.caption} maxLength={2000} onSave={(caption) => save({ caption })} />
+      </Section>
 
-      <label htmlFor="room">Room</label>
-      <select id="room" value={photo.roomId ?? ''} onChange={(e) => save({ roomId: e.target.value || null })}>
-        <option value="">Automatic{hangsIn && !photo.roomId ? ` (now in ${hangsIn})` : ''}</option>
-        {hangingRooms(plan).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-      </select>
-      <div className="pair">
-        <button className="button quiet" onClick={() => move(-1)}>Move earlier</button>
-        <button className="button quiet" onClick={() => move(1)}>Move later</button>
-      </div>
+      <Section id="editor-room" title="Room" open now={rooms.find((r) => r.id === room)?.name ?? 'Automatic'}>
+        <label htmlFor="room">Hangs in</label>
+        <select id="room" value={room ?? ''} onChange={(e) => onRoom(e.target.value || null)}>
+          <option value="">Automatic{hangsIn && !room ? ` (now in ${hangsIn})` : ''}</option>
+          {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+        </select>
+        <div className="pair">
+          <button className="button quiet" onClick={() => move(-1)}>Move earlier</button>
+          <button className="button quiet" onClick={() => move(1)}>Move later</button>
+        </div>
+      </Section>
 
-      <label className="check"><input type="checkbox" checked={photo.visible} onChange={(e) => save({ visible: e.target.checked })} /> On display</label>
-
-      <fieldset>
-        <legend>Camera details</legend>
+      <Section id="editor-camera" title="Camera details" now={!photo.showExif ? 'Not on the plaque' : photo.exifEdits.camera || photo.exifFile.camera || 'On the plaque'}>
         <label className="check"><input type="checkbox" checked={photo.showExif} onChange={(e) => save({ showExif: e.target.checked })} /> Show on the plaque</label>
         {FIELDS.map((field) => <ExifRow key={field.id} photo={photo} field={field} save={save} />)}
         <p className="note">Read from the file on upload. Type over any value, or untick it to leave it off.</p>
-      </fieldset>
+      </Section>
 
+      <label className="check"><input type="checkbox" checked={photo.visible} onChange={(e) => save({ visible: e.target.checked })} /> On display</label>
       <p className="note file">{photo.originalName}, {photo.width} × {photo.height}</p>
       <button className="button danger" onClick={onDelete}>Delete photograph</button>
     </aside>

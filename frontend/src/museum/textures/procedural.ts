@@ -17,12 +17,12 @@ uvec2 pcg2(uvec2 v) {
   v.x += v.y * 1664525u; v.y += v.x * 1664525u;
   return v ^ (v >> 16u);
 }
-vec2 hash(ivec2 p, int period, uint salt) {
+vec2 hash(ivec2 p, ivec2 period, uint salt) {
   p = ((p % period) + period) % period;
   return vec2(pcg2(uvec2(p) + salt * 7919u)) / 4294967296.0;
 }
-float noise(vec2 uv, int period, uint salt) {
-  vec2 p = uv * float(period);
+float noise(vec2 uv, ivec2 period, uint salt) {
+  vec2 p = uv * vec2(period);
   ivec2 i = ivec2(floor(p));
   vec2 f = fract(p);
   f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
@@ -30,7 +30,7 @@ float noise(vec2 uv, int period, uint salt) {
   float c = hash(i + ivec2(0, 1), period, salt).x, d = hash(i + ivec2(1, 1), period, salt).x;
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
-float fbm(vec2 uv, int period, int octaves, uint salt) {
+float fbm(vec2 uv, ivec2 period, int octaves, uint salt) {
   float sum = 0.0, amp = 0.5, total = 0.0;
   for (int i = 0; i < octaves; i++) {
     sum += amp * noise(uv, period, salt + uint(i));
@@ -40,6 +40,8 @@ float fbm(vec2 uv, int period, int octaves, uint salt) {
   }
   return sum / total;
 }
+vec2 hash(ivec2 p, int period, uint salt) { return hash(p, ivec2(period), salt); }
+float fbm(vec2 uv, int period, int octaves, uint salt) { return fbm(uv, ivec2(period), octaves, salt); }
 `;
 
 /** R plaster tone · G plaster relief · B concrete tone · A concrete pores. Mid-grey is neutral. */
@@ -69,6 +71,33 @@ void main() {
     if (k.x > 0.8) pores = min(pores, smoothstep(0.35, 1.0, length(fract(p) - 0.25 - h * 0.5) / (0.04 + 0.13 * k.y)));
   }
   outColor = vec4(tone, 0.5 + relief, concrete, pores);
+}`;
+
+/** R wood, growing upwards · G rust · B layers of travertine, lying flat · A its pits. */
+const GRAIN = /* glsl */ `${NOISE}
+void main() {
+  // The contours of a stretched field look like growth rings. Fine fibres run over them.
+  float field = fbm(vUv + vec2(fbm(vUv, ivec2(3, 2), 2, 5u) * 0.07, 0.0), ivec2(4, 1), 3, 13u);
+  float rings = 0.5 + 0.5 * sin(field * 80.0);
+  float fibre = fbm(vUv, ivec2(170, 4), 3, 29u);
+  float wood = 0.5 + (rings - 0.5) * 0.34 + (fibre - 0.5) * 0.9 + (field - 0.5) * 0.5;
+
+  float cloud = fbm(vUv + fbm(vUv, 4, 4, 43u) * 0.25, 6, 6, 59u);
+  float runs = fbm(vUv, ivec2(38, 3), 3, 67u);
+  float rust = 0.5 + (cloud - 0.5) * 1.1 + (runs - 0.5) * 0.35 + (fbm(vUv, 190, 2, 73u) - 0.5) * 0.5;
+
+  float layers = fbm(vUv + vec2(0.0, fbm(vUv, ivec2(3, 2), 3, 79u) * 0.09), ivec2(2, 15), 5, 83u);
+  float pits = 1.0;
+  for (int i = 0; i < 2; i++) {
+    ivec2 period = i == 0 ? ivec2(26, 74) : ivec2(60, 150);
+    vec2 p = vUv * vec2(period);
+    ivec2 cell = ivec2(floor(p));
+    vec2 h = hash(cell, period, 101u + uint(i));
+    vec2 k = hash(cell, period, 113u + uint(i));
+    // They gather in the softer layers.
+    if (k.x > 0.55 + 0.5 * layers) pits = min(pits, smoothstep(0.5, 1.0, length((fract(p) - 0.3 - h * 0.4) * vec2(1.0, 1.5)) / (0.1 + 0.24 * k.y)));
+  }
+  outColor = vec4(wood, rust, layers, pits);
 }`;
 
 /** RGB: square root of the reflectance multiplier (÷2) · A: polish. */
@@ -110,6 +139,7 @@ void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0
 
 export interface SurfaceTextures {
   wall: THREE.Texture;
+  grain: THREE.Texture;
   floor: THREE.Texture;
 }
 
@@ -135,7 +165,7 @@ export function drawSurfaceTextures(renderer: THREE.WebGLRenderer): SurfaceTextu
     material.dispose();
     return target.texture;
   };
-  const textures = { wall: draw(WALL), floor: draw(FLOOR) };
+  const textures = { wall: draw(WALL), grain: draw(GRAIN), floor: draw(FLOOR) };
   geometry.dispose();
   return textures;
 }

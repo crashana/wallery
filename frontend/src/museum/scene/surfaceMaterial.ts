@@ -56,8 +56,18 @@ float joint(float x, float period, float width) {
 
 const BUILDING = /* glsl */ `${SHARED}
 uniform sampler2D uTexture;
-uniform vec3 uAlbedo[7];
+uniform sampler2D uGrain;
+uniform vec3 uAlbedo[MATERIALS];
 varying vec3 vGlow;
+
+float own(vec2 cell) {
+  return fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+}
+// Every brick, board and slab is cut from another part of the texture. The gradients are
+// those of the whole wall, or a seam would show wherever the next piece begins.
+vec4 cut(sampler2D map, vec2 at, vec2 from, vec2 size) {
+  return textureGrad(map, at / size + from, dFdx(at) / size, dFdy(at) / size);
+}
 
 void main() {
   int id = int(vMaterial + 0.5);
@@ -67,16 +77,15 @@ void main() {
   vec4 t = texture2D(uTexture, vPlane / 2.6);
   vec4 broad = texture2D(uTexture, vPlane / 11.0 + 0.37);
 
-  if (id <= 1) {
+  if (id <= M_RED) {
     color *= 1.0 + (t.r - 0.5) * 0.035 + (broad.r - 0.5) * 0.06;
     if (vertical) color *= 1.0 + (t.g - 0.5) * 0.16;
-  } else if (id == 2) {
-    // Board-smooth cast concrete: panels, joints and tie holes.
+  } else if (id == M_CONCRETE) {
+    // Smooth cast concrete: panels, joints and tie holes.
     vec2 panel = vec2(2.5, 1.25);
-    vec2 cell = floor(vPlane / panel);
-    float own = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-    vec4 c = texture2D(uTexture, vPlane / 3.4 + own * 0.71);
-    color *= 0.92 + own * 0.12;
+    float tone = own(floor(vPlane / panel));
+    vec4 c = cut(uTexture, vPlane, vec2(tone * 0.71), vec2(3.4));
+    color *= 0.92 + tone * 0.12;
     color *= 1.0 + (c.b - 0.5) * 0.55 + (broad.b - 0.5) * 0.35;
     color *= mix(1.0, c.a, 0.35);
     if (vertical) {
@@ -87,16 +96,80 @@ void main() {
       float w = fwidth(vPlane.x) + 0.002;
       color *= 1.0 - 0.62 * (1.0 - smoothstep(0.017, 0.017 + w, r));
     }
-  } else if (id == 5) {
+  } else if (id == M_BOARD) {
+    // Concrete cast against rough boards, which leave their grain and a fin at every edge.
+    vec2 board = vec2(3.2, 0.15);
+    float row = floor(vPlane.y / board.y);
+    float x = vPlane.x + own(vec2(row, 3.0)) * board.x;
+    vec2 cell = vec2(floor(x / board.x), row);
+    float tone = own(cell);
+    vec4 g = cut(uGrain, vPlane.yx, vec2(tone, own(cell + 9.0)), vec2(0.9, 3.0));
+    color *= 1.0 + (tone - 0.5) * 0.15 * (1.0 - smoothstep(0.4, 1.0, fwidth(vPlane.y) / board.y));
+    color *= 1.0 + (g.r - 0.5) * 0.34 + (t.b - 0.5) * 0.35 + (broad.b - 0.5) * 0.4;
+    color *= mix(1.0, t.a, 0.3);
+    if (vertical) color *= 1.0 - 0.4 * max(joint(vPlane.y, board.y, 0.006), joint(x, board.x, 0.004));
+  } else if (id == M_BRICK || id == M_WHITEBRICK) {
+    vec2 brick = vec2(0.225, 0.075);
+    float row = floor(vPlane.y / brick.y);
+    float x = vPlane.x + mod(row, 2.0) * 0.5 * brick.x;
+    vec2 cell = vec2(floor(x / brick.x), row);
+    float tone = own(cell);
+    // From afar the courses melt into one colour instead of flickering.
+    float near = 1.0 - smoothstep(0.3, 1.0, fwidth(vPlane.y) / brick.y);
+    vec4 c = cut(uTexture, vPlane, vec2(tone, own(cell + 31.7)), vec2(0.8));
+    float mortar = vertical ? max(joint(x, brick.x, 0.011), joint(vPlane.y, brick.y, 0.011)) : 0.0;
+    if (id == M_BRICK) {
+      color *= mix(vec3(1.0), mix(vec3(0.6, 0.6, 0.72), vec3(1.38, 1.36, 1.26), tone), near);
+      color *= 1.0 + (c.b - 0.5) * 0.9 + (broad.b - 0.5) * 0.35;
+      color *= mix(1.0, c.a, 0.45);
+      color = mix(color, vec3(0.29, 0.265, 0.235) * (0.7 + 0.6 * t.b), mortar);
+    } else {
+      color *= 1.0 + (tone - 0.5) * 0.09 * near + (c.b - 0.5) * 0.2 + (broad.b - 0.5) * 0.12;
+      color *= 1.0 - 0.3 * mortar;
+    }
+    // The light comes from above: it catches the upper edge of each course and leaves the lower one in shade.
+    float up = fract(vPlane.y / brick.y);
+    if (vertical) color *= 1.0 + near * (0.12 * smoothstep(0.76, 0.92, up) - 0.2 * (1.0 - smoothstep(0.05, 0.22, up)));
+  } else if (id == M_TRAVERTINE) {
+    // Slabs across the bed of the stone: its layers lie flat, with small open pits.
+    vec2 slab = vec2(1.2, 0.6);
+    vec2 cell = floor(vPlane / slab);
+    float tone = own(cell);
+    vec4 g = cut(uGrain, vPlane, vec2(tone, own(cell + 5.3)), vec2(1.7));
+    color *= 0.93 + tone * 0.14;
+    color *= mix(vec3(0.91, 0.885, 0.84), vec3(1.07, 1.08, 1.11), smoothstep(0.25, 0.75, g.b));
+    color *= mix(0.62, 1.0, g.a);
+    if (vertical) color *= 1.0 - 0.6 * max(joint(vPlane.x, slab.x, 0.004), joint(vPlane.y, slab.y, 0.004));
+  } else if (id == M_OAK || id == M_WALNUT) {
+    // Narrow oak boards with a quiet grain, or wide leaves of walnut.
+    bool oak = id == M_OAK;
+    float board = oak ? 0.16 : 0.62;
+    float row = floor(vPlane.x / board);
+    float tone = own(vec2(row, 2.0));
+    vec4 g = cut(uGrain, vPlane, vec2(tone, own(vec2(row, 7.0))), vec2(1.1, 3.4));
+    color *= 1.0 + (tone - 0.5) * 0.18 * (1.0 - smoothstep(0.4, 1.0, fwidth(vPlane.x) / board));
+    color *= oak ? mix(vec3(0.86, 0.82, 0.77), vec3(1.12, 1.15, 1.19), g.r) : mix(vec3(0.66, 0.62, 0.58), vec3(1.3, 1.34, 1.38), g.r);
+    if (vertical) color *= 1.0 - 0.75 * joint(vPlane.x, board, 0.005);
+  } else if (id == M_STEEL) {
+    // Weathering steel, rusted to a skin that is brown where it is thick and orange where it is fresh.
+    vec2 plate = vec2(1.5, 3.0);
+    vec2 cell = floor(vPlane / plate);
+    float tone = own(cell);
+    vec4 g = cut(uGrain, vPlane, vec2(tone, own(cell + 5.3)), vec2(2.2));
+    float rust = g.g * 0.75 + texture2D(uGrain, vPlane.yx / 7.0).g * 0.25;
+    color *= 0.9 + tone * 0.2;
+    color *= mix(vec3(0.7, 0.68, 0.76), vec3(1.34, 1.36, 1.24), smoothstep(0.2, 0.8, rust));
+    if (vertical) color *= 1.0 - 0.8 * max(joint(vPlane.x, plate.x, 0.008), joint(vPlane.y, plate.y, 0.008));
+  } else if (id == M_EMITTER) {
     // Stretched diffuser fabric: brightest in the middle, joints between its panels.
     color = vGlow * (1.0 - 0.1 * joint(vPlane.y, 1.4, 0.012));
     light = vec3(1.0);
-  } else if (id == 6) {
+  } else if (id == M_BENCH) {
     color *= 1.0 + (t.r - 0.5) * 0.4;
   }
 
   // Shadow gap: the walls stop just short of the floor.
-  if (vertical && id <= 2) color *= mix(0.16, 1.0, smoothstep(0.022, 0.022 + fwidth(vWorld.y) + 0.002, vWorld.y));
+  if (vertical && id <= M_STEEL) color *= mix(0.16, 1.0, smoothstep(0.022, 0.022 + fwidth(vWorld.y) + 0.002, vWorld.y));
 
   gl_FragColor = vec4(color * light, 1.0);
   #include <tonemapping_fragment>
@@ -165,15 +238,15 @@ void main() {
 const vector = (rgb: readonly number[]) => new THREE.Vector3(rgb[0], rgb[1], rgb[2]);
 
 export function buildingMaterial(lightmap: THREE.Texture, textures: SurfaceTextures): THREE.ShaderMaterial {
-  const albedo = Object.entries(MATERIAL_INDEX)
-    .sort((a, b) => a[1] - b[1])
-    .map(([name]) => vector(ALBEDO[name as keyof typeof ALBEDO]));
+  const albedo = Object.values(ALBEDO).map(vector);
   return new THREE.ShaderMaterial({
+    defines: { MATERIALS: albedo.length, ...Object.fromEntries(Object.entries(MATERIAL_INDEX).map(([name, i]) => [`M_${name.toUpperCase()}`, i])) },
     vertexShader: VERTEX,
     fragmentShader: BUILDING,
     uniforms: {
       uLightmap: { value: lightmap },
       uTexture: { value: textures.wall },
+      uGrain: { value: textures.grain },
       uAlbedo: { value: albedo },
     },
   });

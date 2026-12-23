@@ -1,17 +1,21 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api.ts';
-import { hangExhibition } from '../../museum/hang.ts';
-import { layOut, type Plan } from '../../museum/plan.ts';
-import type { AdminPhoto } from '../types.ts';
+import { hangingRooms, type Plan } from '../../museum/plan.ts';
+import { Publishing } from '../Publishing.tsx';
+import type { Exhibition } from '../useExhibition.ts';
+import type { Photos } from '../usePhotos.ts';
+import { wallsOfRoom } from '../walls/hanging.ts';
+import { WallPanel } from '../walls/WallPanel.tsx';
+import { WallView } from '../walls/WallView.tsx';
 import { changeDoor, changeItem, GRID, moveRoom, moveStart, outgrown, removeDoor, removeItem, removeRoom, shift } from './edit.ts';
 import { Inspector, Problems } from './Inspector.tsx';
 import { PlanCanvas, type Selection, type Tool } from './PlanCanvas.tsx';
-import { problemsIn } from './problems.ts';
 import type { Draft } from './useDraft.ts';
 import '../../styles/plan.css';
+import '../../styles/walls.css';
 
 const TOOLS: { id: Tool; name: string; hint: string }[] = [
-  { id: 'select', name: 'Select', hint: 'Drag a room to move it, or its corners to resize it. Drag the background to look around, scroll to zoom.' },
+  { id: 'select', name: 'Select', hint: 'Drag a room to move it, or its corners to resize it. Double-click it to arrange its photographs. Drag the background to look around, scroll to zoom.' },
   { id: 'room', name: 'Room', hint: 'Drag from one corner of the new room to the other.' },
   { id: 'door', name: 'Door', hint: 'Click a wall that two rooms share.' },
   { id: 'wall', name: 'Wall', hint: 'Drag inside a room to put up a free-standing wall. It carries photographs on both sides.' },
@@ -19,65 +23,44 @@ const TOOLS: { id: Tool; name: string; hint: string }[] = [
 ];
 const EXTEND = 'Drag a rectangle that touches the room. The two become one.';
 
-function Publish({ before, after, photos, busy, onCancel, onConfirm }: {
-  before: Plan; after: Plan; photos: AdminPhoto[]; busy: boolean; onCancel: () => void; onConfirm: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => dialog.current?.showModal(), []);
-  const had = new Set(before.rooms.map((r) => r.id));
-  const has = new Set(after.rooms.map((r) => r.id));
-  const added = after.rooms.filter((r) => !had.has(r.id));
-  const gone = before.rooms.filter((r) => !has.has(r.id));
-  const hangingIn = (id: string) => photos.filter((p) => p.roomId === id).length;
-  const plain = gone.filter((r) => !hangingIn(r.id) && !r.music);
-  return (
-    <dialog ref={dialog} onCancel={onCancel} aria-labelledby="publish-title">
-      <h2 id="publish-title">Publish this floor plan?</h2>
-      <p>Visitors walk through it the next time they open the museum.</p>
-      {added.length > 0 && <p>New: {added.map((r) => r.name).join(', ')}. A room opens once photographs hang in it.</p>}
-      {plain.length > 0 && <p>Removed: {plain.map((r) => r.name).join(', ')}.</p>}
-      {gone.filter((r) => !plain.includes(r)).map((r) => {
-        const n = hangingIn(r.id);
-        return (
-          <p key={r.id}>
-            Removed: {r.name}.
-            {n > 0 && ` Its ${n === 1 ? 'photograph moves' : `${n} photographs move`} to Automatic.`}
-            {r.music && ` Its music, ${r.music.name}, goes with it.`}
-          </p>
-        );
-      })}
-      <div className="pair">
-        <button className="button quiet" autoFocus onClick={onCancel}>Not yet</button>
-        <button className="button" disabled={busy} onClick={onConfirm}>{busy ? 'Publishing…' : 'Publish'}</button>
-      </div>
-    </dialog>
-  );
+/** The walls of a room are open, with perhaps one of its photographs selected. */
+export interface Arranging {
+  room: string;
+  photo: string | null;
 }
 
-export function FloorPlanEditor({ draft, onError }: { draft: Draft; onError: (e: unknown) => void }) {
-  const { plan, published, live, setLive, commit, undo, redo } = draft;
+interface Props {
+  draft: Draft;
+  photos: Photos;
+  exhibition: Exhibition;
+  /** Of the exhibition, as it stands on the wall at the entrance. */
+  title: string;
+  arranging: Arranging | null;
+  onArrange: (a: Arranging | null) => void;
+  onDetails: (photo: string) => void;
+  onError: (e: unknown) => void;
+}
+
+export function FloorPlanEditor({ draft, photos, exhibition, title, arranging, onArrange, onDetails, onError }: Props) {
+  const { plan, setLive, commit, undo, redo } = draft;
+  const { plan: shown, layout, hang, problems } = exhibition;
   const [selection, setSelection] = useState<Selection>(null);
   const [tool, setTool] = useState<Tool>('select');
   const [complaint, setComplaint] = useState('');
-  const [publishing, setPublishing] = useState<'no' | 'ask' | 'busy'>('no');
-  const [photos, setPhotos] = useState<AdminPhoto[]>([]);
-  const shown = live ?? plan;
 
   useEffect(() => () => setLive(null), [setLive]);
-  // Publishing can send photographs back to automatic placement.
-  useEffect(() => void api<AdminPhoto[]>('/admin/photos').then(setPhotos, onError), [published, onError]);
 
-  // --- What the plan amounts to ---
-  const layout = useMemo(() => layOut(shown), [shown]);
-  const settled = useDeferredValue(shown);
-  const { hang, problems } = useMemo(() => ({ hang: hangExhibition(layOut(settled), photos.filter((p) => p.visible)), problems: problemsIn(settled) }), [settled, photos]);
-  const counts = useMemo(() => {
-    const n = new Map<string, number>();
-    for (const a of hang.artworks) n.set(a.roomId, (n.get(a.roomId) ?? 0) + 1);
-    return n;
-  }, [hang]);
   const troubled = useMemo(() => new Set(problems.filter((p) => p.serious).flatMap((p) => p.room ?? [])), [problems]);
-  const serious = problems.some((p) => p.serious);
+  const rooms = useMemo(() => hangingRooms(layout), [layout]);
+  const known = photos.list;
+  /** Undo can take away the room, and with it these walls. */
+  const inside = arranging?.room;
+  const walls = useMemo(() => (inside && rooms.some((r) => r.id === inside) ? wallsOfRoom(layout, inside, hang.artworks) : null), [inside, rooms, layout, hang]);
+  const arrange = (room: string, photo: string | null = null) => {
+    setSelection({ kind: 'room', id: room, part: 0 });
+    pick('select');
+    onArrange({ room, photo });
+  };
 
   // --- Commands ---
   const change = useCallback((next: Plan, select?: Selection) => {
@@ -125,12 +108,13 @@ export function FloorPlanEditor({ draft, onError }: { draft: Draft; onError: (e:
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
     const { target } = e;
-    if (publishing !== 'no' || (target instanceof HTMLInputElement && !['checkbox', 'radio', 'range'].includes(target.type))) return;
+    if (target instanceof Element && target.closest('dialog, textarea')) return;
+    if ((target instanceof HTMLInputElement && !['checkbox', 'radio', 'range'].includes(target.type))) return;
     // Sliders, choices and buttons keep these keys to themselves.
     const busy = target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLButtonElement || target instanceof HTMLMediaElement;
     const arrows: Record<string, [number, number]> = { ArrowLeft: [-GRID, 0], ArrowRight: [GRID, 0], ArrowUp: [0, -GRID], ArrowDown: [0, GRID] };
     if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ') (e.shiftKey ? redo : undo)();
-    else if (e.metaKey || e.ctrlKey || e.altKey) return;
+    else if (e.metaKey || e.ctrlKey || e.altKey || walls) return;
     else if (e.key === 'Escape') {
       if (tool !== 'select') pick('select');
       else setSelection(null);
@@ -145,56 +129,57 @@ export function FloorPlanEditor({ draft, onError }: { draft: Draft; onError: (e:
     return () => window.removeEventListener('keydown', on);
   }, []);
 
-  const original = () => api<Plan>('/admin/plan/original').then((p) => change(p, null), onError);
-  const preview = async () => {
-    // Opened at once: browsers block windows that appear after a wait.
-    const tab = window.open('', '_blank');
-    try {
-      await draft.save();
-      if (tab) tab.location.href = '/?draft';
-    } catch (e) {
-      tab?.close();
-      onError(e);
-    }
-  };
-  const publish = async () => {
-    setPublishing('busy');
-    try {
-      await draft.publish();
-    } catch (e) {
-      onError(e);
-    } finally {
-      setPublishing('no');
-    }
-  };
+  /** Rooms that are in both plans keep their photographs. */
+  const original = () => api<Plan>('/admin/plan/original').then((p) => {
+    const now = new Map(plan.rooms.map((r) => [r.id, r]));
+    change({ ...p, rooms: p.rooms.map((r) => ({ ...r, photos: now.get(r.id)?.photos ?? [], automatic: now.get(r.id)?.automatic ?? r.automatic })) }, null);
+  }, onError);
 
   return (
     <main className="floorplan">
       <div className="plan-stage">
-        <div className="plan-bar" role="toolbar" aria-label="Floor plan tools">
-          <div className="plan-tools">
-            {TOOLS.map((t) => <button key={t.id} aria-pressed={tool === t.id} onClick={() => pick(t.id)}>{t.name}</button>)}
-          </div>
+        <div className="plan-bar" role="toolbar" aria-label={walls ? 'Tools for this room' : 'Floor plan tools'}>
+          {walls ? (
+            <>
+              <button className="button quiet" onClick={() => onArrange(null)}>Back to the plan</button>
+              <select aria-label="Room" value={walls.room.id} onChange={(e) => arrange(e.target.value)}>
+                {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+            </>
+          ) : (
+            <div className="plan-tools">
+              {TOOLS.map((t) => <button key={t.id} aria-pressed={tool === t.id} onClick={() => pick(t.id)}>{t.name}</button>)}
+            </div>
+          )}
           <div className="plan-tools">
             <button disabled={!draft.canUndo} onClick={undo}>Undo</button>
             <button disabled={!draft.canRedo} onClick={redo}>Redo</button>
           </div>
-          <p className="note" role="status">{draft.unsaved ? (draft.failed ? 'Not saved' : 'Saving…') : draft.changed ? 'Draft saved' : 'Published'}</p>
-          {draft.unsaved && draft.failed && <button className="button quiet" onClick={() => draft.save().catch(onError)}>Try again</button>}
-          {draft.changed && <button className="button quiet" onClick={() => change(published, null)}>Discard changes</button>}
-          <button className="button quiet" onClick={preview}>Walk through it</button>
-          <button className="button" disabled={!draft.changed || serious} title={serious ? 'Solve the problems marked in red first' : undefined} onClick={() => setPublishing('ask')}>Publish</button>
+          <Publishing draft={draft} photos={photos} exhibition={exhibition} onError={onError} room={walls?.room.id} />
         </div>
-        <PlanCanvas plan={shown} layout={layout} artworks={hang.artworks} open={hang.open} troubled={troubled} selection={selected} tool={tool}
-          onSelect={setSelection} onLive={setLive} onChange={change} onDone={done} />
-        <p className={`plan-hint ${complaint ? 'bad' : ''}`} role="status">{complaint || (tool === 'part' ? EXTEND : TOOLS.find((t) => t.id === tool)!.hint)}</p>
+        {walls ? (
+          <WallView key={walls.room.id} walls={walls} draft={draft} photos={photos} hang={hang} title={title} selected={arranging!.photo}
+            onSelect={(photo) => onArrange({ room: walls.room.id, photo })} onLeave={() => onArrange(null)} />
+        ) : (
+          <>
+            <PlanCanvas plan={shown} layout={layout} artworks={hang.artworks} open={hang.open} troubled={troubled} selection={selected} tool={tool}
+              onSelect={setSelection} onOpen={(id) => rooms.some((r) => r.id === id) && arrange(id)} onLive={setLive} onChange={change} onDone={done} />
+            <p className={`plan-hint ${complaint ? 'bad' : ''}`} role="status">{complaint || (tool === 'part' ? EXTEND : TOOLS.find((t) => t.id === tool)!.hint)}</p>
+          </>
+        )}
       </div>
       <aside className="inspector" aria-label="Details">
-        <Problems problems={problems} onShow={(id) => setSelection({ kind: 'room', id, part: 0 })} />
-        <Inspector plan={shown} layout={layout} selection={selected} open={hang.open} count={(id) => counts.get(id) ?? 0} draft={draft}
-          onSelect={setSelection} onLive={setLive} onChange={change} onExtend={() => pick('part')} onOriginal={original} />
+        {walls ? (
+          <WallPanel walls={walls} draft={draft} photos={photos} hang={hang} rooms={rooms} entrance={layout.entrance.id === walls.room.id} selected={arranging!.photo}
+            onSelect={(photo) => onArrange({ room: walls.room.id, photo })} onDetails={onDetails} />
+        ) : (
+          <>
+            <Problems problems={problems} onShow={(id) => setSelection({ kind: 'room', id, part: 0 })} />
+            <Inspector plan={shown} layout={layout} selection={selected} hang={hang} photos={known ?? []} draft={draft}
+              onSelect={setSelection} onLive={setLive} onChange={change} onExtend={() => pick('part')} onOriginal={original} onArrange={arrange} onFiles={photos.add} />
+          </>
+        )}
       </aside>
-      {publishing !== 'no' && <Publish before={published} after={plan} photos={photos} busy={publishing === 'busy'} onCancel={() => setPublishing('no')} onConfirm={publish} />}
     </main>
   );
 }

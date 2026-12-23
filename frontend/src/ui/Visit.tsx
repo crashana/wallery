@@ -8,10 +8,15 @@ import '../styles/visit.css';
 const Museum = lazy(() => import('../museum/Museum.tsx').then((m) => ({ default: m.Museum })));
 
 /** Opened from the floor plan in the admin panel, before anything is published. */
-const draft = new URLSearchParams(window.location.search).has('draft');
+const query = new URLSearchParams(window.location.search);
+const draft = query.has('draft');
 
-/** New rooms cannot hold photographs before they are published, so on a trial walk they are open without any. */
-const everyRoomOpen = (e: Exhibition): Exhibition => ({ ...e, plan: { ...e.plan, rooms: e.plan.rooms.map((r) => ({ ...r, keepOpen: true })) } });
+/** On a trial walk empty rooms are open as well, to see what they are like. */
+const forTrial = (e: Exhibition): Exhibition => ({
+  ...e,
+  from: query.get('room') ?? undefined,
+  plan: { ...e.plan, rooms: e.plan.rooms.map((r) => ({ ...r, keepOpen: true })) },
+});
 
 /** Walking needs WebGL 2 with float targets, and a mouse and keyboard. */
 function whyFlat(): string | null {
@@ -50,7 +55,7 @@ export default function Visit() {
     api<Exhibition>(draft ? '/admin/preview' : '/exhibition').then(
       (data) => {
         document.title = data.title;
-        setExhibition(draft ? everyRoomOpen(data) : data);
+        setExhibition(draft ? forTrial(data) : data);
       },
       (e: Error) => setError(draft && e instanceof ApiError && e.status === 401 ? 'Sign in to the museum office first to see the draft.' : e.message),
     );

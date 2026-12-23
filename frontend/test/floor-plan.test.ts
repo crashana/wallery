@@ -12,7 +12,7 @@ import { lightFor } from '../src/museum/lighting/presets.ts';
 import { hangingRooms, isReachable, layOut, openings, titlePlace, type Plan } from '../src/museum/plan.ts';
 import { contains, depth, floorArea, isOnePiece, tilesOf, wallLoops, width } from '../src/museum/shape.ts';
 import { Walkable } from '../src/museum/walkable.ts';
-import { dice, original, photos } from './plans.ts';
+import { dice, housed, original, photos } from './plans.ts';
 
 const L = [areaOf(0, 0, 10, 4), areaOf(0, 4, 4, 12)];
 const U = [areaOf(0, 0, 3, 10), areaOf(3, 7, 9, 10), areaOf(9, 0, 12, 10)];
@@ -118,7 +118,7 @@ test('a museum can start from one empty room and grow into any shape', () => {
   check(plan, 'corridor and L');
 
   // Pictures at the far end open the corridor on the way there, and nothing else.
-  assert.equal(hangExhibition(layout, photos(2, gallery)).open.size, 3);
+  assert.equal(hangExhibition(layOut(housed(plan, gallery, photos(2))), photos(2)).open.size, 3);
   assert.deepEqual([...openings(layout, [])], [layout.entrance.id]);
 });
 

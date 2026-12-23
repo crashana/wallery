@@ -5,6 +5,7 @@ import sharp from 'sharp';
 import { config } from './config.ts';
 import { pool } from './db.ts';
 import { createPhoto, deletePhotos } from './photos.ts';
+import { hangInRooms } from './plan.ts';
 
 /**
  * Drawn stand-ins for real photographs, so the building can be seen hung before
@@ -381,6 +382,7 @@ export function addSamples(): Promise<number> {
     if (rows.length) return 0;
     // Draw a few ahead while earlier ones are being stored; the order on the wall stays fixed.
     const drawn = new Map<number, Promise<Buffer>>();
+    const rooms = new Map<string, string[]>();
     for (const [index, sample] of SAMPLES.entries()) {
       for (let next = index; next < Math.min(index + 3, SAMPLES.length); next++) {
         if (!drawn.has(next)) drawn.set(next, renderSample(SAMPLES[next]!, next));
@@ -388,13 +390,15 @@ export function addSamples(): Promise<number> {
       const file = path.join(config.tmpDir, crypto.randomUUID());
       await fs.writeFile(file, await drawn.get(index)!);
       drawn.set(index, Promise.resolve(Buffer.alloc(0)));
-      const photo = await createPhoto({ file, originalName: 'sample.jpg', roomId: sample.room ?? null, isSample: true });
+      const photo = await createPhoto({ file, originalName: 'sample.jpg', isSample: true });
+      if (sample.room) rooms.set(sample.room, [...(rooms.get(sample.room) ?? []), photo.id]);
       await pool.query('UPDATE photos SET title = $2, caption = $3 WHERE id = $1', [
         photo.id,
         sample.title,
         sample.caption ?? '',
       ]);
     }
+    await hangInRooms(rooms);
     return SAMPLES.length;
   })().finally(() => {
     running = null;

@@ -1,15 +1,14 @@
 import * as THREE from 'three';
+import { CARD } from '../hang.ts';
 import type { Artwork } from '../types.ts';
 import { yawOf } from './Artworks.tsx';
 import { canvasTexture, clip, FACE, wrapText } from './text.ts';
 
-const WIDTH = 0.2;
-const HEIGHT = 0.1;
 const CELL = [400, 200] as const;
 
-/** The small cards beside each picture. All of them share one texture and one draw call. */
+/** The small cards that go with the pictures. All of them share one texture and one draw call. */
 export function drawLabels(artworks: Artwork[], renderer: THREE.WebGLRenderer): { geometry: THREE.BufferGeometry; texture: THREE.Texture } | null {
-  const titled = artworks.filter((a) => a.photo.title);
+  const titled = artworks.filter((a) => a.photo.title && a.card);
   if (!titled.length) return null;
   const columns = Math.min(10, titled.length);
   const rows = Math.ceil(titled.length / columns);
@@ -41,11 +40,10 @@ export function drawLabels(artworks: Artwork[], renderer: THREE.WebGLRenderer): 
     }
 
     matrix.makeRotationY(yawOf(a)).setPosition(a.x, a.y, a.z);
-    const left = a.w / 2 + a.border + 0.07;
-    const top = -Math.min(a.h / 2 + a.border - HEIGHT, 0.38);
+    const [left, top] = a.card!;
     const e = 1.5;
     for (const [px, py] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]] as const) {
-      point.set(left + px * WIDTH, top - py * HEIGHT, 0.004).applyMatrix4(matrix);
+      point.set(left + px * CARD.width, top - py * CARD.height, 0.004).applyMatrix4(matrix);
       position.push(point.x, point.y, point.z);
       uv.push((x + (px ? CELL[0] - e : e)) / canvas.width, 1 - (y + (py ? CELL[1] - e : e)) / canvas.height);
     }

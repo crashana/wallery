@@ -8,7 +8,7 @@ export interface PhotoRow {
   id: string;
   title: string;
   caption: string;
-  room_id: string | null;
+  held: boolean;
   position: number;
   visible: boolean;
   width: number;
@@ -33,7 +33,6 @@ export const toPublic = (p: PhotoRow) => ({
   id: p.id,
   title: p.title,
   caption: p.caption,
-  roomId: p.room_id,
   width: p.width,
   height: p.height,
   placeholder: p.placeholder,
@@ -44,6 +43,7 @@ export const toPublic = (p: PhotoRow) => ({
 export const toAdmin = (p: PhotoRow) => ({
   ...toPublic(p),
   visible: p.visible,
+  held: p.held,
   originalName: p.original_name,
   exifFile: p.exif_file,
   exifEdits: p.exif_edits,
@@ -52,10 +52,10 @@ export const toAdmin = (p: PhotoRow) => ({
   isSample: p.is_sample,
 });
 
-export async function listPhotos(onlyVisible = false): Promise<PhotoRow[]> {
-  const { rows } = await pool.query<PhotoRow>(
-    `SELECT * FROM photos ${onlyVisible ? 'WHERE visible' : ''} ORDER BY position, created_at, id`,
-  );
+const WHICH = { all: '', visible: 'WHERE visible', published: 'WHERE visible AND NOT held' };
+
+export async function listPhotos(which: keyof typeof WHICH = 'all'): Promise<PhotoRow[]> {
+  const { rows } = await pool.query<PhotoRow>(`SELECT * FROM photos ${WHICH[which]} ORDER BY position, created_at, id`);
   return rows;
 }
 
@@ -75,25 +75,26 @@ export function titleFromFilename(filename: string): string {
 export interface NewPhoto {
   file: string;
   originalName: string;
-  roomId?: string | null;
+  /** Kept from visitors until the draft is published. */
+  held?: boolean;
   isSample?: boolean;
 }
 
 /** Turns an uploaded file into a hung photograph: metadata, renditions, database row. */
-export async function createPhoto({ file, originalName, roomId = null, isSample = false }: NewPhoto): Promise<PhotoRow> {
+export async function createPhoto({ file, originalName, held = false, isSample = false }: NewPhoto): Promise<PhotoRow> {
   const id = crypto.randomUUID();
   const meta = await readMetadata(file);
   const image = await ingestImage(id, file);
   try {
     const { rows } = await pool.query<PhotoRow>(
-      `INSERT INTO photos (id, title, caption, room_id, position, width, height, placeholder, original_name, original_ext, exif_file, is_sample)
+      `INSERT INTO photos (id, title, caption, held, position, width, height, placeholder, original_name, original_ext, exif_file, is_sample)
        VALUES ($1, $2, $3, $4, (SELECT COALESCE(MAX(position), 0) + 1 FROM photos), $5, $6, $7, $8, $9, $10, $11)
        RETURNING *`,
       [
         id,
         (meta.title || titleFromFilename(originalName)).slice(0, 200),
         meta.caption.slice(0, 2000),
-        roomId,
+        held,
         image.width,
         image.height,
         image.placeholder,
@@ -113,8 +114,8 @@ export async function createPhoto({ file, originalName, roomId = null, isSample 
 const COLUMNS = {
   title: 'title',
   caption: 'caption',
-  roomId: 'room_id',
   visible: 'visible',
+  held: 'held',
   showExif: 'show_exif',
   exifEdits: 'exif_edits',
   exifHidden: 'exif_hidden',
@@ -123,8 +124,8 @@ const COLUMNS = {
 export type PhotoPatch = Partial<{
   title: string;
   caption: string;
-  roomId: string | null;
   visible: boolean;
+  held: boolean;
   showExif: boolean;
   exifEdits: ExifValues;
   exifHidden: string[];
@@ -152,12 +153,12 @@ export async function deletePhotos(ids: string[]): Promise<number> {
   return rows.length;
 }
 
-/** Stores the full hanging order as arranged in the admin panel, rooms included. */
-export async function arrangePhotos(items: { id: string; roomId: string | null }[]): Promise<void> {
+/** Stores the order in which photographs are placed automatically. */
+export async function orderPhotos(ids: string[]): Promise<void> {
   await pool.query(
-    `UPDATE photos p SET position = t.ord, room_id = t.room, updated_at = now()
-     FROM unnest($1::uuid[], $2::text[]) WITH ORDINALITY AS t(id, room, ord)
+    `UPDATE photos p SET position = t.ord, updated_at = now()
+     FROM unnest($1::uuid[]) WITH ORDINALITY AS t(id, ord)
      WHERE p.id = t.id`,
-    [items.map((i) => i.id), items.map((i) => i.roomId)],
+    [ids],
   );
 }

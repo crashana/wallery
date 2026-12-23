@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Artwork, Hangable } from '../../museum/hang.ts';
 import { titlePlace, type Area, type Door, type FloorPlan as Layout, type Plan } from '../../museum/plan.ts';
-import { boundsOf, depth, outline, width } from '../../museum/shape.ts';
+import { boundsOf, contains, depth, outline, width } from '../../museum/shape.ts';
 import { labelFor } from '../../ui/FloorMap.tsx';
 import {
   addDoor, addItem, addPart, addRoom, areaOf, BENCH_DEPTH, changeDoor, changeItem, doorArea, doorAt, isInside, MIN_SIDE, moveRoom, moveStart,
@@ -36,6 +36,8 @@ interface Props {
   selection: Selection;
   tool: Tool;
   onSelect: (s: Selection) => void;
+  /** A room was clicked twice. */
+  onOpen: (room: string) => void;
   /** While something is being dragged; null puts it back. */
   onLive: (plan: Plan | null) => void;
   onChange: (plan: Plan, select?: Selection) => void;
@@ -57,7 +59,7 @@ const CURSOR: Record<string, string> = { x0z0: 'nwse-resize', x1z1: 'nwse-resize
 const metres = (v: number) => String(tidy(Math.round(v * 10) / 10));
 const Box = ({ area, ...rest }: { area: Area } & React.SVGProps<SVGRectElement>) => <rect x={area.x0} y={area.z0} width={width(area)} height={depth(area)} {...rest} />;
 
-export function PlanCanvas({ plan, layout, artworks, open, troubled, selection, tool, onSelect, onLive, onChange, onDone }: Props) {
+export function PlanCanvas({ plan, layout, artworks, open, troubled, selection, tool, onSelect, onOpen, onLive, onChange, onDone }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -284,6 +286,13 @@ export function PlanCanvas({ plan, layout, artworks, open, troubled, selection, 
     onDone();
   };
 
+  const onDoubleClick = (e: MouseEvent<SVGSVGElement>) => {
+    if (!view || tool !== 'select') return;
+    const at = pointAt(e);
+    const room = plan.rooms.find((r) => r.parts.some((p) => contains(p, at.x, at.z)));
+    if (room) onOpen(room.id);
+  };
+
   const cancel = () => {
     if (drag.current?.kind === 'change') onLive(null);
     drag.current = null;
@@ -300,7 +309,7 @@ export function PlanCanvas({ plan, layout, artworks, open, troubled, selection, 
   return (
     <div className={`plan-canvas tool-${tool}`}>
       <svg ref={svg} tabIndex={0} aria-label="Floor plan" viewBox={view && size.w ? `${view.x} ${view.z} ${size.w / scale} ${size.h / scale}` : '0 0 1 1'}
-        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={cancel} onPointerLeave={() => setGhost(null)}>
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={cancel} onDoubleClick={onDoubleClick} onPointerLeave={() => setGhost(null)}>
         <defs>
           <pattern id="plan-grid" width={grid} height={grid} patternUnits="userSpaceOnUse">
             <path d={`M${grid} 0H0V${grid}`} fill="none" stroke="#d9d6ce" strokeWidth={px(1)} />

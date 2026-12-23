@@ -1,23 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { openRooms } from '../museum/building.ts';
 import { hangExhibition } from '../museum/hang.ts';
-import { doorSign, layOut, type FloorPlan, type Room, type Start } from '../museum/plan.ts';
+import { doorstep, layOut, type Room } from '../museum/plan.ts';
 import { controls, player } from '../museum/player/state.ts';
-import { boundsOf, depth, facing, outline, width } from '../museum/shape.ts';
+import { boundsOf, depth, outline, width } from '../museum/shape.ts';
 import { useMuseum } from '../museum/store.ts';
 import type { Exhibition } from '../museum/types.ts';
-
-/** Just inside a room's door, looking in. */
-function entrance(plan: FloorPlan, room: Room): Start {
-  const door = plan.wayIn.get(room.id);
-  if (!door) return plan.start;
-  const sign = doorSign(door, 1);
-  const inside = door.planes[1] + sign * 1.1;
-  const middle = (door.from + door.to) / 2;
-  // Looking away from the wall means looking the way it faces.
-  const yaw = facing({ axis: door.axis === 'x' ? 0 : 2, sign }) + Math.PI;
-  return door.axis === 'x' ? { x: inside, z: middle, yaw } : { x: middle, z: inside, yaw };
-}
 
 /** Where a room's name fits best, and how. */
 export function labelFor(room: Pick<Room, 'tiles' | 'name'>, size: number): { x: number; z: number; turned: boolean; size: number; lines: string[] } {
@@ -60,7 +48,7 @@ export function FloorMap({ exhibition }: { exhibition: Exhibition }) {
   }, []);
 
   const go = (room: Room) => {
-    const to = entrance(plan, room);
+    const to = doorstep(plan, room);
     set({ mapOpen: false, veiled: true });
     window.setTimeout(() => {
       controls.teleport(to.x, to.z, to.yaw);

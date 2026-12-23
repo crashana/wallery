@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../lib/api.ts';
-import { layOut } from '../museum/plan.ts';
 import { ExhibitionText } from './ExhibitionText.tsx';
 import { Photographs } from './Photographs.tsx';
-import { FloorPlanEditor } from './plan/FloorPlanEditor.tsx';
+import { FloorPlanEditor, type Arranging } from './plan/FloorPlanEditor.tsx';
 import { useDraft } from './plan/useDraft.ts';
 import type { Plans, Session, Settings } from './types.ts';
+import { Uploads } from './Uploads.tsx';
+import { useExhibition } from './useExhibition.ts';
+import { usePhotos } from './usePhotos.ts';
+import { sendTo } from './walls/hanging.ts';
 import '../styles/admin.css';
 
 function SignIn({ onDone }: { onDone: (s: Session) => void }) {
@@ -43,15 +46,27 @@ function SignIn({ onDone }: { onDone: (s: Session) => void }) {
 const TABS = [['photos', 'Photographs'], ['plan', 'Floor plan'], ['text', 'Wall texts']] as const;
 type Tab = (typeof TABS)[number][0];
 
-function Sections({ tab, plans, settings, onSettings, onError }: {
-  tab: Tab; plans: Plans; settings: Settings; onSettings: (s: Settings) => void; onError: (e: unknown) => void;
+function Sections({ tab, onTab, plans, settings, onSettings, onError }: {
+  tab: Tab; onTab: (t: Tab) => void; plans: Plans; settings: Settings; onSettings: (s: Settings) => void; onError: (e: unknown) => void;
 }) {
   const draft = useDraft(plans, onError);
-  /** The museum as visitors find it: photographs belong to these rooms. */
-  const plan = useMemo(() => layOut(draft.published), [draft.published]);
-  if (tab === 'photos') return <Photographs plan={plan} onError={onError} />;
-  if (tab === 'plan') return <FloorPlanEditor draft={draft} onError={onError} />;
-  return <ExhibitionText settings={settings} onSaved={onSettings} onError={onError} />;
+  const { add } = draft;
+  const photos = usePhotos(useCallback((ids, roomId) => add((p) => sendTo(p, ids, roomId)), [add]), onError);
+  const exhibition = useExhibition(draft, photos.list);
+  /** The room whose walls are being arranged on the floor plan page. */
+  const [arranging, setArranging] = useState<Arranging | null>(null);
+  /** The photograph whose details are open. */
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const shared = { draft, photos, exhibition, onError };
+  return (
+    <>
+      {tab === 'photos' && <Photographs {...shared} openId={openId} onOpen={setOpenId} onArrange={(room) => { setArranging({ room, photo: null }); onTab('plan'); }} />}
+      {tab === 'plan' && <FloorPlanEditor {...shared} title={settings.title} arranging={arranging} onArrange={setArranging} onDetails={(id) => { setOpenId(id); onTab('photos'); }} />}
+      {tab === 'text' && <ExhibitionText settings={settings} onSaved={onSettings} onError={onError} />}
+      <Uploads uploads={photos.uploads} onClear={photos.clearUploads} />
+    </>
+  );
 }
 
 export default function Admin() {
@@ -111,7 +126,7 @@ export default function Admin() {
       {error && (
         <p className="banner bad" role="alert">{error} <button onClick={() => setError('')}>Dismiss</button></p>
       )}
-      {settings && plans && <Sections tab={tab} plans={plans} settings={settings} onSettings={setSettings} onError={onError} />}
+      {settings && plans && <Sections tab={tab} onTab={setTab} plans={plans} settings={settings} onSettings={setSettings} onError={onError} />}
     </div>
   );
 }

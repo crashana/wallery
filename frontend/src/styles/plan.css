@@ -1,11 +1,12 @@
 /* The floor plan editor: drawing on the left, details on the right. */
 .admin:has(.floorplan) { display: flex; flex-direction: column; height: 100vh; min-height: 34rem; }
 .floorplan { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 21rem; }
-.plan-stage { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+.plan-stage { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
 
 .plan-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.9rem; padding: 0.6rem 1rem 0.6rem 1.75rem; border-bottom: 1px solid var(--line); }
-.plan-bar .note { margin-left: auto; white-space: nowrap; }
+.plan-bar .status { margin-left: auto; white-space: nowrap; }
 .plan-bar .button { padding: 0.4rem 0.85rem; white-space: nowrap; }
+.admin .plan-bar select { width: auto; max-width: 14rem; padding-block: 0.4rem; font-weight: 580; }
 .plan-tools { display: flex; border: 1px solid #b5b1a8; border-radius: 3px; overflow: hidden; }
 .plan-tools button { padding: 0.4rem 0.8rem; border: 0; border-left: 1px solid #b5b1a8; background: transparent; font-weight: 540; }
 .plan-tools button:first-child { border-left: 0; }
@@ -61,48 +62,78 @@
 
 .inspector { overflow-y: auto; padding: 1.1rem 1.4rem 3rem; background: var(--card); border-left: 1px solid var(--line); }
 .inspector h2 { font-size: 1.12rem; font-weight: 680; margin-bottom: 0.4rem; }
-.inspector h3 { font-size: 0.95rem; font-weight: 680; margin: 1.5rem 0 0.5rem; }
 .inspector > .link { display: block; margin-bottom: 0.9rem; color: var(--ink-2); font-size: 0.92rem; }
-.inspector > label:not(.check) { display: grid; gap: 0.25rem; margin-top: 0.8rem; font-weight: 580; }
+:is(.inspector, .inspector .section-body) > label:not(.check) { display: grid; gap: 0.25rem; margin-top: 0.8rem; font-weight: 580; }
 .inspector > .link + label { margin-top: 0; }
+.inspector .section-body > label:not(.check):first-child { margin-top: 0; }
 .inspector .note { margin-top: 0.5rem; font-size: 0.88rem; }
+.inspector > .note:has(+ .section) { margin-bottom: 0.9rem; }
 .inspector .check { margin: 0.8rem 0; }
 .inspector .check input { flex: none; }
 .inspector .pair { margin-top: 0.8rem; }
+.inspector .section + :is(.pair, .button.danger) { margin-top: 1.3rem; }
 .inspector .pair .button { flex: 1; padding: 0.4rem; font-weight: 520; }
 .inspector > .button.danger { margin-top: 1.4rem; }
 .sizes { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; }
 .metres { display: grid; gap: 0.25rem; font-weight: 580; font-size: 0.92rem; }
 .metres span { display: flex; align-items: center; gap: 0.4rem; font-weight: 400; color: var(--ink-2); }
 .admin .metres input { color: var(--ink); font-variant-numeric: tabular-nums; }
-.inspector > .range { grid-template-columns: 1fr auto; }
+.inspector .range { grid-template-columns: 1fr auto; }
 .range output { font-weight: 400; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .range input { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--ink); }
-.finishes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; }
-.finishes label { position: relative; font-size: 0.85rem; line-height: 1.25; color: var(--ink-2); cursor: pointer; }
-.finishes input { position: absolute; opacity: 0; }
-.finish { display: block; height: 2.6rem; margin-bottom: 0.35rem; border-radius: 3px; border: 1px solid var(--line); }
-.finish.plaster { background: #f6f5f1; }
-.finish.warm { background: #e4d8c4; }
-.finish.concrete { background: linear-gradient(115deg, #a9a8a4, #bcbab5 40%, #a3a29e); }
-.finishes label:hover .finish { outline: 2px solid var(--ink); outline-offset: 2px; }
-.finishes input:checked ~ .finish { outline: 3px solid var(--mark); outline-offset: 2px; }
-.finishes input:focus-visible ~ .finish { outline: 3px solid var(--ink); outline-offset: 2px; }
+.swatches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.7rem 0.6rem; }
+.swatches label { position: relative; font-size: 0.85rem; line-height: 1.25; color: var(--ink-2); cursor: pointer; }
+.swatches input { position: absolute; opacity: 0; }
+.swatches input:checked ~ span { color: var(--ink); font-weight: 620; }
+.swatch { display: block; height: 2.6rem; margin-bottom: 0.35rem; border-radius: 3px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12); }
+.swatches label:hover .swatch { outline: 2px solid var(--ink); outline-offset: 2px; }
+.swatches input:checked ~ .swatch { outline: 3px solid var(--mark); outline-offset: 2px; }
+.swatches input:focus-visible ~ .swatch { outline: 3px solid var(--ink); outline-offset: 2px; }
 
-.lights { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6rem; }
-.lights label { position: relative; font-size: 0.85rem; line-height: 1.25; color: var(--ink-2); cursor: pointer; }
-.lights input { position: absolute; opacity: 0; }
-.swatch { display: block; height: 2.6rem; margin-bottom: 0.35rem; border-radius: 3px; }
-.lights label:hover .swatch { outline: 2px solid var(--ink); outline-offset: 2px; }
-.lights input:checked ~ .swatch { outline: 3px solid var(--mark); outline-offset: 2px; }
-.lights input:focus-visible ~ .swatch { outline: 3px solid var(--ink); outline-offset: 2px; }
-.lights input:checked ~ span, .finishes input:checked ~ span { color: var(--ink); font-weight: 620; }
-/* A wall under each light: skylight above, the lamp's pool below. */
-.swatch.daylight, .chip.daylight { background: radial-gradient(ellipse 45% 55% at 50% 62%, #fff, transparent), linear-gradient(#f4f4f2, #dedbd4); }
-.swatch.soft, .chip.soft { background: radial-gradient(ellipse 40% 50% at 50% 62%, #fbf7ec, transparent), linear-gradient(#cfd3d6, #aeb0b0); }
-.swatch.golden, .chip.golden { background: radial-gradient(ellipse 42% 52% at 50% 62%, #ffe9bd, transparent), linear-gradient(#edcf98, #c29a63); }
-.swatch.dusk, .chip.dusk { background: radial-gradient(ellipse 36% 48% at 50% 62%, #ffdf9f, transparent), linear-gradient(#5d7499, #39465e); }
-.swatch.spotlights, .chip.spotlights { background: radial-gradient(ellipse 34% 46% at 50% 62%, #fff3d8, transparent), linear-gradient(#24221f, #171615); }
+/* What walls are made of, here and where their photographs are arranged. */
+:is(.finish, .elevation) {
+  &.plaster { --wall: #f6f5f1; }
+  &.warm { --wall: #e4d8c4; }
+  &.grey { --wall: #cfcecb; }
+  &.charcoal { --wall: #4b4b4e; }
+  &.green { --wall: #405d4d; }
+  &.blue { --wall: #2f4263; }
+  &.red { --wall: #7d332d; }
+  &.concrete { --wall: #b4b3ae; }
+  &.board { --wall: #a9a7a1; }
+  &.brick { --wall: #a4674e; }
+  &.whitebrick { --wall: #eceae4; }
+  &.travertine { --wall: #dccdb6; }
+  &.oak { --wall: #c9a67e; }
+  &.walnut { --wall: #6b4a37; }
+  &.steel { --wall: #8c5535; }
+}
+.finish { background-color: var(--wall); }
+.finish.concrete { background-image: linear-gradient(115deg, #a9a8a4, #bcbab5 40%, #a3a29e); }
+.finish.board { background-image: linear-gradient(rgb(0 0 0 / 0.25) 1px, transparent 1px), linear-gradient(90deg, #b3b1ab, #a19f99 45%, #b0aea8); background-size: 100% 8px, 100%; }
+.finish.brick { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='14'%3E%3Cpath fill='%2387503c' d='M0 0h10v7H0z'/%3E%3Cpath fill='%23b5745a' d='M5 7h11v7H5z'/%3E%3Cpath fill='none' stroke='%23cfc3b2' d='M0 .5h22M0 7.5h22M10.5 0v7M21.5 0v7M4.5 7v7M15.5 7v7'/%3E%3C/svg%3E"); }
+.finish.whitebrick { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='14'%3E%3Cpath fill='none' stroke='%23c4c1b8' d='M0 .5h22M0 7.5h22M10.5 0v7M4.5 7v7'/%3E%3C/svg%3E"); }
+.finish.travertine { background-image: repeating-linear-gradient(178deg, transparent 0 4px, rgb(150 118 78 / 0.28) 5px 6px, transparent 8px 13px, rgb(255 255 255 / 0.3) 14px 16px); }
+.finish.oak { background-image: repeating-linear-gradient(90deg, rgb(70 42 18 / 0.5) 0 1px, transparent 1px 14px), repeating-linear-gradient(90deg, transparent 0 14px, rgb(120 78 38 / 0.18) 14px 28px); }
+.finish.walnut { background-image: repeating-linear-gradient(91deg, rgb(30 16 8 / 0.42) 0 2px, transparent 3px 7px, rgb(30 16 8 / 0.24) 8px 9px, transparent 10px 15px); }
+.finish.steel { background-image: radial-gradient(ellipse at 25% 30%, #a5653b, transparent 55%), radial-gradient(ellipse at 80% 75%, #5f3826, transparent 60%), linear-gradient(90deg, transparent calc(50% - 1px), rgb(0 0 0 / 0.5) 50%, transparent calc(50% + 1px)); }
+
+/* A wall under each light: the sky above, the lamp's pool below. */
+.light {
+  background: radial-gradient(ellipse 40% 52% at 50% 62%, var(--pool), transparent), linear-gradient(var(--sky), var(--dusk));
+  &.daylight { --pool: #fff; --sky: #f4f4f2; --dusk: #dedbd4; }
+  &.noon { --pool: #fff; --sky: #fff; --dusk: #f1eee4; }
+  &.soft { --pool: #fbf7ec; --sky: #cfd3d6; --dusk: #aeb0b0; }
+  &.dawn { --pool: #ffeadb; --sky: #e6bcb8; --dusk: #b58f92; }
+  &.golden { --pool: #ffe9bd; --sky: #edcf98; --dusk: #c29a63; }
+  &.storm { --pool: #f6f2e2; --sky: #7f8a86; --dusk: #59625f; }
+  &.dusk { --pool: #ffdf9f; --sky: #5d7499; --dusk: #39465e; }
+  &.moonlight { --pool: #dbe7f8; --sky: #33415c; --dusk: #1a2233; }
+  &.spotlights { --pool: #fff3d8; --sky: #24221f; --dusk: #171615; }
+  &.streetlamps { --pool: #ffb04a; --sky: #2a1d10; --dusk: #17110b; }
+  &.neon { --pool: #7fe9f2; --sky: #b7418f; --dusk: #6d2a72; }
+  &.darkroom { --pool: #ff8a6c; --sky: #9e1a12; --dusk: #4e0c09; }
+}
 .track { font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inspector audio { display: block; width: 100%; height: 2.4rem; margin-top: 0.4rem; }
 .inspector .error { margin-top: 0.5rem; font-size: 0.88rem; }

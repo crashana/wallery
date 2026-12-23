@@ -62,8 +62,9 @@ A new museum comes with twelve rooms. **Floor plan** in the admin panel shows th
 - **Door**: click a wall that two rooms share, then drag the door along it or set its width and height.
 - **Wall** and **Bench** put free-standing walls and benches in a room. A wall can be set to appear only when the others are full.
 - **Entrance**: drag the yellow arrow to choose where visitors arrive, and its dot to choose where they look. The exhibition's title goes on the wall they face.
-- **Each room**, new or old, has everything about it on the right once you select it: name, size, ceiling, light, music, wall finish, frames and print size. Skylights are laid out to suit its shape.
-- **Light** is daylight, overcast, golden hour, blue hour or spotlights only, with its own brightness. Spotlights shine on photographs, so an empty room keeps daylight.
+- **Each room**, new or old, has everything about it on the right once you select it: name, photographs, size, ceiling, walls, light, music, frames and print size. These are in sections that open and close, and stay the way you leave them. Skylights are laid out to suit the room's shape.
+- **Walls** are painted plaster (white, warm, light grey, charcoal, forest green, midnight blue or oxblood red), smooth or rough concrete, brick, white brick, travertine, oak, walnut or rusted steel. On dark walls and in dim light the lettering turns light by itself.
+- **Light** is daylight, midday sun, overcast, dawn, golden hour, before a storm, blue hour, moonlight, spotlights only, street lamps, neon or darkroom, with its own brightness. Spotlights and street lamps shine on photographs, so an empty room keeps daylight. The photographs themselves always keep their own colours.
 - **Music** is an MP3, M4A or OGG file with its own volume. It fades in as visitors enter and repeats while they stay.
 
 Changes save as a draft that only you see. **Walk through it** opens the draft in 3D, and **Publish** shows it to visitors. Mistakes such as overlapping rooms or a blocked way are pointed out as you draw and have to be solved first. When a room is removed, its photographs return to *Automatic* and its music goes with it; the panel lists both before you confirm. Music files that no room has used for a day are deleted.
@@ -75,8 +76,11 @@ A plan holds up to 60 rooms and 6000 m². The larger it is, the longer the rooms
 ## Hanging photographs
 
 - **Upload** one or many files, or drop them onto a room. JPEG, PNG, WebP, TIFF and AVIF are accepted.
-- **Rooms**: new photographs go to *Automatic*, where the museum picks a wall. Drag one into a room to choose, and drag within a room to reorder. A room stays closed, and off the map, until something hangs in it. The way to a room with photographs is always open, and a room can be set to stay open while empty.
+- **Rooms**: new photographs go to *Automatic*, where the museum picks a room and a wall. Drag one into a room to choose, and drag within a room to reorder. A room stays closed, and off the map, until something hangs in it. The way to a room with photographs is always open, and a room can be set to stay open while empty.
+- **On the walls**: double-click a room on the floor plan, or press *Arrange on the walls* on the Photographs page, to see every wall of it as a visitor would. Drag pictures along a wall, to another wall, or up from the shelf below, which holds all the others. Drag a corner to change the size, or type exact metres on the right, where each picture can also have its own frame. A picture can be as large as the wall; *As large as possible* fills what is free of it. Pictures settle at eye level, in line with their neighbours and evenly spaced, and never overlap each other or a doorway.
+- **By hand or by the museum**: until you move something, the museum arranges a room and rearranges it when photographs are added. Once you do, every picture in that room stays where it is, and only photographs you add yourself join them. *Let the museum arrange them* goes back.
 - **Camera details** are read from each file. Type over a value, add a missing one, or untick it to leave it off the plaque. The file's own value is always kept.
+- **Publish**: which room a photograph hangs in, and where, is part of the floor plan's draft, and so are photographs uploaded straight into a room. Titles, captions, hiding, deleting and uploads to *Automatic* reach visitors at once.
 - **Hide** takes a photograph off the wall and keeps everything. **Delete** erases it, original included.
 - **Wall texts** sets the exhibition's title and introduction.
 
@@ -119,14 +123,14 @@ backend/src/
   routes/          public, auth and admin endpoints
   images.ts        Sharp renditions: 480, 1280 and 3200 px WebP
   exif.ts          reads and tidies camera details
-  plan.ts          the floor plan, with each room's light and music: storing, checking and publishing it
+  plan.ts          the floor plan, with each room's photographs, light and music: storing, checking and publishing it
   original-plan.json   the rooms a new museum starts with
   music.ts         music files: accepting them, and clearing out unused ones
   photos.ts, settings.ts, db.ts, auth.ts, samples.ts
 frontend/src/
   museum/plan.ts       works out the stored floor plan: walls, ways in, which rooms open
   museum/shape.ts      rooms made of several rectangles
-  museum/hang.ts       decides where each photograph goes
+  museum/hang.ts       decides where each photograph goes, and keeps the ones hung by hand in place
   museum/lighting/     light presets, and the bake when a visitor arrives
   museum/scene/        building, floor, frames, lettering
   museum/player/       walking, looking, focusing
@@ -134,6 +138,7 @@ frontend/src/
   ui/                  title screen, plaque, map, fallback gallery
   admin/               admin panel
   admin/plan/          floor plan editor
+  admin/walls/         arranging the photographs of a room on its walls
 ```
 
 The scene, the map, the collisions and the hang all follow the stored plan; nothing about a particular room is written in the code.

@@ -18,6 +18,8 @@ export interface Exhibition {
   intro: string;
   plan: Plan;
   photos: Photo[];
+  /** The room a walk through the draft begins in, instead of at the entrance. */
+  from?: string | undefined;
 }
 
 export type Artwork = HungArtwork<Photo>;

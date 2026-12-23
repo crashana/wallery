@@ -25,6 +25,21 @@ test('a room can have music', async () => {
   assert.ok(await accepts(plan));
 });
 
+test('a photograph can hang where the admin puts it, or be left to the museum', async () => {
+  const id = '0b0f8f5e-2f0f-4a57-9d2c-3a1f6f0f7a11';
+  const place = { axis: 0, sign: -1, d: 4, u: 1.25, y: 1.55, w: 0.9 };
+  const hanging = (photo: object) => {
+    const plan = original();
+    Object.assign(plan.rooms[1]!, { photos: [{ id, place, frame: null, ...photo }], automatic: false });
+    return accepts(plan);
+  };
+  assert.ok(await hanging({}));
+  assert.ok(await hanging({ place: null, frame: 'mat' }));
+  for (const wrong of [{ id: 'photo-1' }, { frame: 'gold' }, { place: { ...place, axis: 1 } }, { place: { ...place, sign: 0 } }, { place: { ...place, w: 0 } }, { place: { ...place, y: 99 } }, { place: {} }]) {
+    assert.equal(await hanging(wrong), false, JSON.stringify(wrong));
+  }
+});
+
 test('a plan of the wrong shape is refused', async () => {
   assert.equal(await accepts({}), false);
   assert.equal(await accepts({ ...original(), rooms: [] }), false);

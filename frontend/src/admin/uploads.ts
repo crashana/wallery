@@ -2,6 +2,8 @@ import { useCallback, useRef, useState } from 'react';
 import { sendFile, type ApiError } from '../lib/api.ts';
 import type { AdminPhoto } from './types.ts';
 
+export const ACCEPT = 'image/jpeg,image/png,image/webp,image/tiff,image/avif';
+
 export interface Upload {
   key: number;
   name: string;
@@ -17,12 +19,12 @@ interface Result {
 }
 
 const send = (file: File, roomId: string | null, onProgress: (sent: number) => void) =>
-  sendFile<Result>(`/admin/photos${roomId ? `?roomId=${encodeURIComponent(roomId)}` : ''}`, 'photos', file, onProgress);
+  sendFile<Result>(`/admin/photos${roomId ? '?held=true' : ''}`, 'photos', file, onProgress);
 
 const PARALLEL = 2;
 
 /** Sends files individually, two at a time, so one failure or huge file never holds up the rest. */
-export function useUploads(onCreated: (photos: AdminPhoto[]) => void, onError: (e: unknown) => void) {
+export function useUploads(onCreated: (photos: AdminPhoto[], roomId: string | null) => void, onError: (e: unknown) => void) {
   const [uploads, setUploads] = useState<Upload[]>([]);
   const queue = useRef<{ key: number; file: File; roomId: string | null }[]>([]);
   const active = useRef(0);
@@ -38,7 +40,7 @@ export function useUploads(onCreated: (photos: AdminPhoto[]) => void, onError: (
       patch(key, { state: 'sending' });
       send(file, roomId, (sent) => patch(key, { sent }))
         .then(({ created, failed }) => {
-          if (created.length) onCreated(created);
+          if (created.length) onCreated(created, roomId);
           patch(key, failed[0] ? { state: 'failed', error: failed[0].error } : { state: 'done', sent: 1 });
         })
         .catch((error: ApiError) => {

@@ -4,6 +4,21 @@ import { config } from './config.ts';
 
 export const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
 
+export async function transaction<T>(job: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await job(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 const quoted = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
 /**
@@ -89,6 +104,19 @@ const MIGRATIONS: string[] = [
     LEFT JOIN rooms s ON s.id = r.room ->> 'id'
   ));
   DROP TABLE rooms;
+  `,
+  // So do the photographs that hang in it. The ones in no room are placed automatically.
+  `
+  UPDATE plans SET plan = jsonb_set(plan, '{rooms}', (
+    SELECT jsonb_agg(
+      r.room || jsonb_build_object('automatic', true, 'photos', COALESCE((
+        SELECT jsonb_agg(jsonb_build_object('id', p.id, 'place', NULL, 'frame', NULL) ORDER BY p.position, p.created_at, p.id)
+        FROM photos p WHERE p.room_id = r.room ->> 'id'
+      ), '[]')) ORDER BY r.ord)
+    FROM jsonb_array_elements(plan -> 'rooms') WITH ORDINALITY AS r(room, ord)
+  ));
+  ALTER TABLE photos DROP COLUMN room_id;
+  ALTER TABLE photos ADD COLUMN held boolean NOT NULL DEFAULT false; -- added to a room of the draft: visitors see it once that is published
   `,
 ];
 

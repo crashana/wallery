@@ -2,6 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { Building } from '../building.ts';
+import { nearestPart } from '../hang.ts';
 import { EYE_HEIGHT, roomAt } from '../plan.ts';
 import { yawOf } from '../scene/Artworks.tsx';
 import { useMuseum } from '../store.ts';
@@ -474,8 +475,9 @@ export function Player({ building, artworks }: { building: Building; artworks: A
     if (!near) {
       let best = NEAR;
       for (const a of artworks) {
-        const dx = a.x - player.position.x;
-        const dz = a.z - player.position.z;
+        const part = nearestPart(a, player.position);
+        const dx = part.x - player.position.x;
+        const dz = part.z - player.position.z;
         const d = Math.hypot(dx, dz);
         const inFront = (a.axis === 0 ? -dx : -dz) * a.sign > 0.2;
         if (d < best && inFront && (dx * -sin + dz * -cos) / d > 0.82) {

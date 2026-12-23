@@ -7,7 +7,7 @@ import { hangExhibition } from './hang.ts';
 import { LightmapBaker } from './lighting/LightmapBaker.ts';
 import { lightFor, type RoomLight } from './lighting/presets.ts';
 import { pictureLights, titleLights, type Spot } from './lighting/spots.ts';
-import { layOut, titlePlace, type Room } from './plan.ts';
+import { doorstep, layOut, titlePlace, type Room } from './plan.ts';
 import { Player } from './player/Player.tsx';
 import { controls, placeAt, player } from './player/state.ts';
 import { Artworks } from './scene/Artworks.tsx';
@@ -121,27 +121,29 @@ const STEPS: { quality: Quality; dpr: number }[] = [
 export function Museum({ exhibition, onLost }: { exhibition: Exhibition; onLost: () => void }) {
   const scene = useMemo(() => {
     const plan = layOut(exhibition.plan);
-    placeAt(plan.start);
+    const first = plan.room(exhibition.from ?? '') ?? plan.entrance;
+    placeAt(first === plan.entrance ? plan.start : doorstep(plan, first));
     const hang = hangExhibition(plan, exhibition.photos);
     const title = titlePlace(plan);
     const lit = new Set(hang.artworks.map((a) => a.roomId));
     const lightOf = (room: Room): RoomLight => {
       const light = lightFor(room);
       // Spotlights light pictures and the title. Without any, the room would be pitch dark.
-      return light.sky || (title && room === plan.entrance) || lit.has(room.id) ? light : lightFor({ lighting: 'daylight', brightness: 1 });
+      return light.sky || (title && room.id === plan.entrance.id) || lit.has(room.id) ? light : lightFor({ lighting: 'daylight', brightness: 1 });
     };
     const spots = pictureLights(plan, hang.artworks, lightOf);
     const building = buildBuilding(plan, hang.open, hang.bare, lightOf);
     const { x0, x1, z0, z1 } = boundsOf(building.rooms.map((r) => r.bounds));
     return {
       building,
+      first,
       artworks: hang.artworks,
       spots,
       lamps: [...spots, ...titleLights(plan.entrance, title, lightOf(plan.entrance))],
       far: Math.max(80, Math.hypot(x1 - x0, z1 - z0) + 5),
     };
   }, [exhibition]);
-  useEffect(() => useMuseum.getState().set({ roomId: scene.building.plan.entrance.id }), [scene]);
+  useEffect(() => useMuseum.getState().set({ roomId: scene.first.id }), [scene]);
   const phase = useMuseum((s) => s.phase);
   // Detail only ever steps down: oscillating between levels is worse than either.
   const [level, setLevel] = useState(0);
