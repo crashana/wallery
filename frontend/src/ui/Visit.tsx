@@ -1,11 +1,17 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
-import { api } from '../lib/api.ts';
+import { api, ApiError } from '../lib/api.ts';
 import type { Exhibition } from '../museum/types.ts';
 import { FlatGallery } from './FlatGallery.tsx';
 import { Overlay } from './Overlay.tsx';
 import '../styles/visit.css';
 
 const Museum = lazy(() => import('../museum/Museum.tsx').then((m) => ({ default: m.Museum })));
+
+/** Opened from the floor plan in the admin panel, before anything is published. */
+const draft = new URLSearchParams(window.location.search).has('draft');
+
+/** New rooms cannot hold photographs before they are published, so on a trial walk they are open without any. */
+const everyRoomOpen = (e: Exhibition): Exhibition => ({ ...e, plan: { ...e.plan, rooms: e.plan.rooms.map((r) => ({ ...r, keepOpen: true })) } });
 
 /** Walking needs WebGL 2 with float targets, and a mouse and keyboard. */
 function whyFlat(): string | null {
@@ -41,12 +47,12 @@ export default function Visit() {
 
   const load = useCallback(() => {
     setError('');
-    api<Exhibition>('/exhibition').then(
+    api<Exhibition>(draft ? '/admin/preview' : '/exhibition').then(
       (data) => {
         document.title = data.title;
-        setExhibition(data);
+        setExhibition(draft ? everyRoomOpen(data) : data);
       },
-      (e: Error) => setError(e.message),
+      (e: Error) => setError(draft && e instanceof ApiError && e.status === 401 ? 'Sign in to the museum office first to see the draft.' : e.message),
     );
   }, []);
   useEffect(load, [load]);
@@ -79,7 +85,7 @@ export default function Visit() {
           <Museum exhibition={exhibition} onLost={() => setLost(true)} />
         </Suspense>
       </div>
-      <Overlay exhibition={exhibition} />
+      <Overlay exhibition={exhibition} draft={draft} />
     </SceneBoundary>
   );
 }

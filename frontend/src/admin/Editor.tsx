@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ROOMS } from '../museum/plan.ts';
+import { hangingRooms, type FloorPlan } from '../museum/plan.ts';
 import type { ExifField } from '../museum/types.ts';
 import type { AdminPhoto, PhotoPatch } from './types.ts';
 
@@ -66,7 +66,7 @@ function ExifRow({ photo, field, save }: { photo: AdminPhoto; field: (typeof FIE
 
 interface Props {
   photo: AdminPhoto;
-  roomNames: Record<string, string>;
+  plan: FloorPlan;
   hangsIn: string | null;
   saving: boolean;
   save: (patch: PhotoPatch) => void;
@@ -75,7 +75,7 @@ interface Props {
   onClose: () => void;
 }
 
-export function Editor({ photo, roomNames, hangsIn, saving, save, move, onDelete, onClose }: Props) {
+export function Editor({ photo, plan, hangsIn, saving, save, move, onDelete, onClose }: Props) {
   return (
     <aside className="editor" aria-label="Photograph details">
       <div className="editor-head">
@@ -92,7 +92,7 @@ export function Editor({ photo, roomNames, hangsIn, saving, save, move, onDelete
       <label htmlFor="room">Room</label>
       <select id="room" value={photo.roomId ?? ''} onChange={(e) => save({ roomId: e.target.value || null })}>
         <option value="">Automatic{hangsIn && !photo.roomId ? ` (now in ${hangsIn})` : ''}</option>
-        {ROOMS.filter((r) => r.hangs).map((r) => <option key={r.id} value={r.id}>{roomNames[r.id] || r.name}</option>)}
+        {hangingRooms(plan).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
       </select>
       <div className="pair">
         <button className="button quiet" onClick={() => move(-1)}>Move earlier</button>

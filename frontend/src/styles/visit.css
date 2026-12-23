@@ -83,6 +83,9 @@ kbd {
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Ccircle cx='12' cy='12' r='7.9' fill='none' stroke='%23000' stroke-opacity='.45' stroke-width='3.2'/%3E%3Ccircle cx='12' cy='12' r='6.4' fill='%23f2b705'/%3E%3C/svg%3E") 12 12, pointer;
 }
 
+/* Shown while an unpublished floor plan is being tried out. */
+.draft { position: absolute; top: 1.4rem; left: 50%; transform: translateX(-50%); padding: 0.42rem 0.9rem; background: #f8e6a9; border-radius: 3px; font-size: 0.92rem; font-weight: 540; white-space: nowrap; }
+
 .prompt {
   position: absolute;
   left: 50%;
@@ -138,9 +141,10 @@ kbd {
 .map { padding: 1.4rem 1.6rem 1rem; background: var(--paper); border-radius: 4px; box-shadow: 0 20px 70px rgb(0 0 0 / 0.35); outline: none; text-align: center; color: var(--ink-2); font-size: 0.92rem; }
 .map svg { display: block; height: min(72vh, 46rem); max-width: 82vw; margin-bottom: 0.6rem; }
 .map-room { cursor: pointer; outline: none; }
-.map-room rect { fill: var(--white); stroke: var(--ink); stroke-width: 0.4; transition: fill 0.15s; }
-.map-room:hover rect, .map-room:focus-visible rect { fill: #f7e3a0; }
-.map-room text { font-size: 1.22px; font-weight: 600; fill: var(--ink); }
+.map-walls { fill: none; stroke: var(--ink); stroke-width: 0.8; stroke-linejoin: miter; }
+.map-room path { fill: var(--white); transition: fill 0.15s; }
+.map-room:hover path, .map-room:focus-visible path { fill: #f7e3a0; }
+.map-name { font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: var(--white); stroke-width: 0.3em; stroke-linejoin: round; pointer-events: none; }
 .map-wall { fill: var(--ink); pointer-events: none; }
 .map-door { fill: var(--white); pointer-events: none; }
 .map-art { stroke: var(--ink-3); stroke-width: 0.2; pointer-events: none; }

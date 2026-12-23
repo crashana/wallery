@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { EYE_HEIGHT, START } from '../plan.ts';
+import { EYE_HEIGHT, type Start } from '../plan.ts';
 
 /**
  * The visitor. Changes every frame, so it lives outside React: components that
@@ -7,8 +7,8 @@ import { EYE_HEIGHT, START } from '../plan.ts';
  */
 export const player = {
   /** Where the visitor stands; y is eye height. */
-  position: new Vector3(START.x, EYE_HEIGHT, START.z),
-  yaw: START.yaw,
+  position: new Vector3(0, EYE_HEIGHT, 0),
+  yaw: 0,
   pitch: 0,
 };
 
@@ -23,6 +23,11 @@ export const guide: { cursor: Mark; goal: Mark } = {
   cursor: { visible: false, x: 0, z: 0 },
   goal: { visible: false, x: 0, z: 0 },
 };
+
+export function placeAt({ x, z, yaw }: Start): void {
+  player.position.set(x, EYE_HEIGHT, z);
+  Object.assign(player, { yaw, pitch: 0 });
+}
 
 type Teleport = (x: number, z: number, yaw: number) => void;
 type Focus = (id: string | null) => void;

@@ -17,9 +17,11 @@ import {
   updatePhotos,
   type PhotoPatch,
 } from '../photos.ts';
-import { LIGHTING, listRooms, removeMusic, setMusic, UnsupportedAudioError, updateRoom, type RoomPatch } from '../rooms.ts';
+import { saveMusic, sweepMusic, touchMusic, UnsupportedAudioError } from '../music.ts';
+import { faultIn, getPlans, InvalidPlanError, ORIGINAL_PLAN, planSchema, publishDraft, saveDraft, type Plan } from '../plan.ts';
 import { addSamples, removeSamples } from '../samples.ts';
 import { getSettings, saveSettings, type Settings } from '../settings.ts';
+import { exhibition } from './public.ts';
 
 const uuid = { type: 'string', format: 'uuid' } as const;
 const ids = { type: 'array', items: uuid, minItems: 1, maxItems: 2000 } as const;
@@ -134,12 +136,11 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       schema: {
         body: {
           type: 'object',
-          required: ['title', 'subtitle', 'intro', 'roomNames'],
+          required: ['title', 'subtitle', 'intro'],
           properties: {
             title: { type: 'string', minLength: 1, maxLength: 80 },
             subtitle: { type: 'string', maxLength: 120 },
             intro: { type: 'string', maxLength: 900 },
-            roomNames: { type: 'object', additionalProperties: { type: 'string', maxLength: 40 } },
           },
         },
       },
@@ -147,37 +148,39 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     (request) => saveSettings(request.body),
   );
 
-  const room = { type: 'object', properties: { id: { type: 'string', pattern: '^[a-z0-9-]{1,40}$' } } } as const;
+  app.get('/plan', getPlans);
+  app.get('/plan/original', async () => JSON.parse(ORIGINAL_PLAN) as Plan);
 
-  app.get('/rooms', listRooms);
+  // A draft may be unfinished, so only its shape is checked.
+  app.put<{ Body: Plan }>('/plan', { schema: { body: planSchema }, bodyLimit: 1048576 }, async (request) => {
+    await touchMusic(await saveDraft(request.body));
+    return { fault: faultIn(request.body) };
+  });
 
-  app.patch<{ Params: { id: string }; Body: RoomPatch }>(
-    '/rooms/:id',
-    {
-      schema: {
-        params: room,
-        body: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            lighting: { type: ['string', 'null'], enum: [...LIGHTING, null] },
-            brightness: { type: 'number', minimum: 0.4, maximum: 1.6 },
-            volume: { type: 'number', minimum: 0, maximum: 1 },
-          },
-        },
-      },
-    },
-    (request) => updateRoom(request.params.id, request.body),
-  );
+  app.post('/plan/publish', async (request, reply) => {
+    try {
+      await touchMusic(await publishDraft());
+      const plans = await getPlans();
+      await sweepMusic([plans.draft, plans.published]).catch((error) => request.log.error(error));
+      return plans;
+    } catch (error) {
+      if (error instanceof InvalidPlanError) return reply.code(422).send({ error: error.message });
+      throw error;
+    }
+  });
 
-  app.post<{ Params: { id: string } }>('/rooms/:id/music', { schema: { params: room } }, async (request, reply) => {
+  /** The museum as it would be if the draft were published. */
+  app.get('/preview', async () => exhibition((await getPlans()).draft));
+
+  /** Only stores the file. It plays once a room in the plan asks for it. */
+  app.post('/music', async (request, reply) => {
     const part = await request.file();
     if (!part) return reply.code(400).send({ error: 'No file was sent.' });
     const temp = path.join(config.tmpDir, crypto.randomUUID());
     try {
       await pipeline(part.file, createWriteStream(temp));
       if (part.file.truncated) return reply.code(413).send({ error: `Larger than the ${config.maxUploadBytes / 1048576} MB limit.` });
-      return await setMusic(request.params.id, temp, path.basename(part.filename || 'music'));
+      return reply.code(201).send(await saveMusic(temp, path.basename(part.filename || 'music')));
     } catch (error) {
       if (error instanceof UnsupportedAudioError) return reply.code(422).send({ error: error.message });
       throw error;
@@ -185,8 +188,6 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       await fs.rm(temp, { force: true });
     }
   });
-
-  app.delete<{ Params: { id: string } }>('/rooms/:id/music', { schema: { params: room } }, (request) => removeMusic(request.params.id));
 
   app.post('/samples', async () => ({ created: await addSamples() }));
   app.delete('/samples', async () => ({ deleted: await removeSamples() }));

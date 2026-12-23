@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { api } from '../lib/api.ts';
 import { comfortableCapacity, hangExhibition, isKnownRoom } from '../museum/hang.ts';
-import { ROOMS } from '../museum/plan.ts';
+import { hangingRooms, type FloorPlan } from '../museum/plan.ts';
 import { Editor } from './Editor.tsx';
 import type { AdminPhoto, PhotoPatch } from './types.ts';
 import { useUploads, type Upload } from './uploads.ts';
@@ -65,7 +65,7 @@ function ConfirmDelete({ photos, onCancel, onConfirm }: { photos: AdminPhoto[]; 
   );
 }
 
-export function Photographs({ roomNames, onError }: { roomNames: Record<string, string>; onError: (e: unknown) => void }) {
+export function Photographs({ plan, onError }: { plan: FloorPlan; onError: (e: unknown) => void }) {
   const [photos, setPhotos] = useState<AdminPhoto[] | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [openId, setOpenId] = useState<string | null>(null);
@@ -82,27 +82,28 @@ export function Photographs({ roomNames, onError }: { roomNames: Record<string, 
   const onCreated = useCallback((created: AdminPhoto[]) => setPhotos((list) => [...(list ?? []), ...created]), []);
   const { uploads, add, clear } = useUploads(onCreated, onError);
 
-  const nameOf = useCallback((id: string) => roomNames[id] || ROOMS.find((r) => r.id === id)?.name || id, [roomNames]);
+  const rooms = useMemo(() => hangingRooms(plan), [plan]);
+  const nameOf = useCallback((id: string) => plan.room(id)?.name ?? '', [plan]);
 
   /** The very same hang the museum computes, so this page cannot disagree with the walls. */
   const { placed, unplaced } = useMemo(() => {
-    const hang = hangExhibition((photos ?? []).filter((p) => p.visible));
+    const hang = hangExhibition(plan, (photos ?? []).filter((p) => p.visible));
     return { placed: new Map(hang.artworks.map((a) => [a.photo.id, a.roomId])), unplaced: new Set(hang.unplaced.map((p) => p.id)) };
-  }, [photos]);
+  }, [plan, photos]);
 
   const sections = useMemo((): Section[] => {
     const list = photos ?? [];
-    const automatic = list.filter((p) => !isKnownRoom(p.roomId));
+    const automatic = list.filter((p) => !isKnownRoom(plan, p.roomId));
     return [
       { id: null, name: 'Automatic', note: 'The museum finds these a wall. Drag one into a room to decide yourself.', photos: automatic },
-      ...ROOMS.filter((r) => r.hangs).map((r) => {
+      ...rooms.map((r) => {
         const own = list.filter((p) => p.roomId === r.id);
         const hanging = [...placed.values()].filter((id) => id === r.id).length;
-        const room = `about ${comfortableCapacity(r)} hang comfortably`;
-        return { id: r.id, name: nameOf(r.id), note: hanging ? `${hanging} on the walls, ${room}` : `Closed to visitors while empty, ${room}`, photos: own };
+        const room = `about ${comfortableCapacity(plan, r)} hang comfortably`;
+        return { id: r.id, name: r.name, note: hanging ? `${hanging} on the walls, ${room}` : `Closed to visitors while empty, ${room}`, photos: own };
       }),
     ];
-  }, [photos, placed, nameOf]);
+  }, [plan, rooms, photos, placed]);
 
   const working = async (job: () => Promise<unknown>) => {
     setSaving((n) => n + 1);
@@ -218,7 +219,7 @@ export function Photographs({ roomNames, onError }: { roomNames: Record<string, 
                   <select aria-label="Move selected photographs to a room" value="" onChange={(e) => moveTo(chosen, e.target.value === 'auto' ? null : e.target.value, null)}>
                     <option value="" disabled>Move to…</option>
                     <option value="auto">Automatic</option>
-                    {ROOMS.filter((r) => r.hangs).map((r) => <option key={r.id} value={r.id}>{nameOf(r.id)}</option>)}
+                    {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
                   </select>
                   <button className="button danger" onClick={() => setDeleting(chosen)}>Delete</button>
                   <button className="link" onClick={() => setSelected(new Set())}>Clear selection</button>
@@ -271,7 +272,7 @@ export function Photographs({ roomNames, onError }: { roomNames: Record<string, 
       </main>
 
       {open && (
-        <Editor key={open.id} photo={open} roomNames={roomNames} hangsIn={placed.has(open.id) ? nameOf(placed.get(open.id)!) : null} saving={saving > 0}
+        <Editor key={open.id} photo={open} plan={plan} hangsIn={placed.has(open.id) ? nameOf(placed.get(open.id)!) : null} saving={saving > 0}
           save={(patch) => void patchMany([open.id], patch)} move={(by) => step(open, by)} onDelete={() => setDeleting([open.id])} onClose={() => setOpenId(null)} />
       )}
       <Uploads uploads={uploads} onClear={clear} />

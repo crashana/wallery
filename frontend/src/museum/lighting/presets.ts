@@ -1,5 +1,4 @@
-import type { Room } from '../plan.ts';
-import type { RoomSetup } from '../types.ts';
+import type { RoomPlan } from '../plan.ts';
 import { DAYLIGHT, PANEL, SPOT_COLOR, type RGB } from './palette.ts';
 
 export type LightingId = 'daylight' | 'soft' | 'golden' | 'dusk' | 'spotlights';
@@ -37,10 +36,8 @@ export const PRESETS: Preset[] = [
 
 const scaled = (c: RGB, by: number): RGB => [c[0] * by, c[1] * by, c[2] * by];
 
-/** The admin's choice for a room, or the light it was designed for. */
-export function lightFor(room: Room, setup?: Pick<RoomSetup, 'lighting' | 'brightness'>): RoomLight {
-  const preset = PRESETS.find((p) => p.id === setup?.lighting) ?? PRESETS.find((p) => p.id === room.lighting)!;
-  const brightness = setup?.brightness ?? 1;
+export function lightFor({ lighting, brightness }: Pick<RoomPlan, 'lighting' | 'brightness'>): RoomLight {
+  const preset = PRESETS.find((p) => p.id === lighting)!;
   const { id, lamp } = preset;
   const sky = preset.sky && scaled(preset.sky, brightness);
   // The panels keep the colour of their light, but never glare.

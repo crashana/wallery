@@ -4,10 +4,9 @@ export interface Settings {
   title: string;
   subtitle: string;
   intro: string;
-  roomNames: Record<string, string>;
 }
 
-const SELECT = 'SELECT title, subtitle, intro, room_names AS "roomNames" FROM settings';
+const SELECT = 'SELECT title, subtitle, intro FROM settings';
 
 export async function getSettings(): Promise<Settings> {
   const { rows } = await pool.query<Settings>(SELECT);
@@ -15,11 +14,10 @@ export async function getSettings(): Promise<Settings> {
 }
 
 export async function saveSettings(s: Settings): Promise<Settings> {
-  await pool.query('UPDATE settings SET title = $1, subtitle = $2, intro = $3, room_names = $4', [
+  await pool.query('UPDATE settings SET title = $1, subtitle = $2, intro = $3', [
     s.title,
     s.subtitle,
     s.intro,
-    s.roomNames,
   ]);
   return getSettings();
 }

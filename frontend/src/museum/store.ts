@@ -31,7 +31,7 @@ export const useMuseum = create<MuseumState>()((set) => ({
   focusId: null,
   nearId: null,
   hovering: false,
-  roomId: 'foyer',
+  roomId: '',
   oriented: false,
   mapOpen: false,
   sound: localStorage.getItem(SOUND_KEY) !== 'off',

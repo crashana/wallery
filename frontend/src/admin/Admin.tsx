@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { api, ApiError } from '../lib/api.ts';
+import { layOut } from '../museum/plan.ts';
 import { ExhibitionText } from './ExhibitionText.tsx';
 import { Photographs } from './Photographs.tsx';
-import { Rooms } from './Rooms.tsx';
-import type { Session, Settings } from './types.ts';
+import { FloorPlanEditor } from './plan/FloorPlanEditor.tsx';
+import { useDraft } from './plan/useDraft.ts';
+import type { Plans, Session, Settings } from './types.ts';
 import '../styles/admin.css';
 
 function SignIn({ onDone }: { onDone: (s: Session) => void }) {
@@ -38,10 +40,25 @@ function SignIn({ onDone }: { onDone: (s: Session) => void }) {
   );
 }
 
+const TABS = [['photos', 'Photographs'], ['plan', 'Floor plan'], ['text', 'Wall texts']] as const;
+type Tab = (typeof TABS)[number][0];
+
+function Sections({ tab, plans, settings, onSettings, onError }: {
+  tab: Tab; plans: Plans; settings: Settings; onSettings: (s: Settings) => void; onError: (e: unknown) => void;
+}) {
+  const draft = useDraft(plans, onError);
+  /** The museum as visitors find it: photographs belong to these rooms. */
+  const plan = useMemo(() => layOut(draft.published), [draft.published]);
+  if (tab === 'photos') return <Photographs plan={plan} onError={onError} />;
+  if (tab === 'plan') return <FloorPlanEditor draft={draft} onError={onError} />;
+  return <ExhibitionText settings={settings} onSaved={onSettings} onError={onError} />;
+}
+
 export default function Admin() {
   const [session, setSession] = useState<Session | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [tab, setTab] = useState<'photos' | 'rooms' | 'text'>('photos');
+  const [plans, setPlans] = useState<Plans | null>(null);
+  const [tab, setTab] = useState<Tab>('photos');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -50,14 +67,22 @@ export default function Admin() {
   }, []);
 
   useEffect(() => {
-    if (session?.signedIn) api<Settings>('/admin/settings').then(setSettings, (e: Error) => setError(e.message));
+    if (!session?.signedIn) return;
+    Promise.all([api<Settings>('/admin/settings'), api<Plans>('/admin/plan')]).then(([s, p]) => {
+      setSettings(s);
+      setPlans(p);
+    }, (e: Error) => setError(e.message));
   }, [session?.signedIn]);
 
-  /** Expired sessions send you back to the sign-in form; everything else is shown in place. */
-  const onError = useCallback((e: unknown) => {
-    if (e instanceof ApiError && e.status === 401) setSession({ signedIn: false, defaultPassword: false });
-    else setError((e as Error).message);
+  /** Expired sessions send you back to the sign-in form; everything else is shown in place. Null takes the message away. */
+  const leave = useCallback(() => {
+    setSession({ signedIn: false, defaultPassword: false });
+    setPlans(null);
   }, []);
+  const onError = useCallback((e: unknown) => {
+    if (e instanceof ApiError && e.status === 401) leave();
+    else setError(e ? (e as Error).message : '');
+  }, [leave]);
 
   if (error && !session) return <main className="signin"><p className="error" role="alert">{error}</p></main>;
   if (!session) return null;
@@ -65,7 +90,7 @@ export default function Admin() {
 
   const signOut = async () => {
     await api('/auth/logout', { method: 'POST' }).catch(() => {});
-    setSession({ signedIn: false, defaultPassword: false });
+    leave();
   };
 
   return (
@@ -73,9 +98,7 @@ export default function Admin() {
       <header className="topbar">
         <h1>{settings?.title ?? 'Museum'}</h1>
         <nav aria-label="Sections">
-          <button aria-current={tab === 'photos' ? 'page' : undefined} onClick={() => setTab('photos')}>Photographs</button>
-          <button aria-current={tab === 'rooms' ? 'page' : undefined} onClick={() => setTab('rooms')}>Light and music</button>
-          <button aria-current={tab === 'text' ? 'page' : undefined} onClick={() => setTab('text')}>Wall texts</button>
+          {TABS.map(([id, name]) => <button key={id} aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>{name}</button>)}
         </nav>
         <a className="button quiet" href="/" target="_blank" rel="noreferrer">Visit the museum</a>
         <button className="button quiet" onClick={signOut}>Sign out</button>
@@ -88,9 +111,7 @@ export default function Admin() {
       {error && (
         <p className="banner bad" role="alert">{error} <button onClick={() => setError('')}>Dismiss</button></p>
       )}
-      {settings && tab === 'photos' && <Photographs roomNames={settings.roomNames} onError={onError} />}
-      {settings && tab === 'rooms' && <Rooms roomNames={settings.roomNames} onError={onError} />}
-      {settings && tab === 'text' && <ExhibitionText settings={settings} onSaved={setSettings} onError={onError} />}
+      {settings && plans && <Sections tab={tab} plans={plans} settings={settings} onSettings={setSettings} onError={onError} />}
     </div>
   );
 }

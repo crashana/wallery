@@ -1,0 +1,426 @@
+{
+  "rooms": [
+    {
+      "id": "foyer",
+      "name": "Foyer",
+      "parts": [
+        { "x0": -10, "x1": 4, "z0": 10.4, "z1": 19 }
+      ],
+      "height": 4.2,
+      "finish": "plaster",
+      "hangs": false,
+      "keepOpen": false,
+      "frame": "black",
+      "printArea": 1.4,
+      "lighting": "daylight",
+      "brightness": 1,
+      "music": null,
+      "skylights": [
+        { "x0": -9.2, "x1": -3.2, "z0": 11.4, "z1": 13.4 },
+        { "x0": -1.6, "x1": 2.6, "z0": 12.6, "z1": 17.2 }
+      ],
+      "partitions": [],
+      "benches": []
+    },
+    {
+      "id": "avenue",
+      "name": "The Avenue",
+      "parts": [
+        { "x0": -4, "x1": 4, "z0": -22, "z1": 10 }
+      ],
+      "height": 6.4,
+      "finish": "plaster",
+      "hangs": true,
+      "keepOpen": true,
+      "frame": "black",
+      "printArea": 2,
+      "lighting": "daylight",
+      "brightness": 1,
+      "music": null,
+      "skylights": [
+        { "x0": -1.5, "x1": 1.5, "z0": 6.6, "z1": 9.4 },
+        { "x0": -1.5, "x1": 1.5, "z0": 2.6, "z1": 5.4 },
+        { "x0": -1.5, "x1": 1.5, "z0": -1.4, "z1": 1.4 },
+        { "x0": -1.5, "x1": 1.5, "z0": -5.4, "z1": -2.6 },
+        { "x0": -1.5, "x1": 1.5, "z0": -9.4, "z1": -6.6 },
+        { "x0": -1.5, "x1": 1.5, "z0": -13.4, "z1": -10.6 },
+        { "x0": -1.5, "x1": 1.5, "z0": -17.4, "z1": -14.6 },
+        { "x0": -1.5, "x1": 1.5, "z0": -21.4, "z1": -18.6 }
+      ],
+      "partitions": [],
+      "benches": [
+        { "x0": -0.28, "x1": 0.28, "z0": -2.1, "z1": 0.1 },
+        { "x0": -0.28, "x1": 0.28, "z0": -15.1, "z1": -12.9 }
+      ]
+    },
+    {
+      "id": "strangers",
+      "name": "Strangers",
+      "parts": [
+        { "x0": -14.4, "x1": -4.4, "z0": 0.4, "z1": 10 }
+      ],
+      "height": 4.4,
+      "finish": "plaster",
+      "hangs": true,
+      "keepOpen": false,
+      "frame": "mat",
+      "printArea": 1.15,
+      "lighting": "daylight",
+      "brightness": 1,
+      "music": null,
+      "skylights": [
+        { "x0": -12.2, "x1": -6.6, "z0": 2.9, "z1": 7.5 }
+      ],
+      "partitions": [],
+      "benches": [
+        { "x0": -10.5, "x1": -8.3, "z0": 4.92, "z1": 5.48 }
+      ]
+    },
+    {
+      "id": "crossings",
+      "name": "Crossings",
+      "parts": [
+        { "x0": 4.4, "x1": 16.4, "z0": -4, "z1": 10 }
+      ],
+      "height": 4.4,
+      "finish": "warm",
+      "hangs": true,
+      "keepOpen": false,
+      "frame": "black",
+      "printArea": 1.35,
+      "lighting": "daylight",
+      "brightness": 1,
+      "music": null,
+      "skylights": [
+        { "x0": 6.6, "x1": 9, "z0": -1.2, "z1": 7.2 },
+        { "x0": 12.2, "x1": 14.6, "z0": -1.2, "z1": 7.2 }
+      ],
+      "partitions": [
+        { "x0": 10.4, "x1": 10.8, "z0": 2.2, "z1": 7.8, "height": 3.3, "spare": true }
+      ],
+      "benches": []
+    },
+    {
+      "id": "light-and-shadow",
+      "name": "Light & Shadow",
+      "parts": [
+        { "x0": -14.4, "x1": -4.4, "z0": -14, "z1": 0 }
+      ],
+      "height": 4.4,
+      "finish": "plaster",
+      "hangs": true,
+      "keepOpen": false,
+      "frame": "mat",
+      "printArea": 1.15,
+      "lighting": "daylight",
+      "brightness": 1,
+      "music": null,
+      "skylights": [
+        { "x0": -13.2, "x1": -10.8, "z0": -11, "z1": -3 },
+        { "x0": -8, "x1": -5.6, "z0": -11, "z1": -3 }
+      ],
+      "partitions": [
+        { "x0": -9.6, "x1": -9.2, "z0": -9.8, "z1": -4.2, "height": 3.3, "spare": true }
+      ],
+      "benches": []
+    },
+    {
+      "id": "after-dark",
+      "name": "After Dark",
+      "parts": [
+        { "x0": 4.4, "x1": 14.4, "z0": -14.4, "z1": -4.4 }
+      ],
+      "height": 4,
+      "finish": "concrete",
+      "hangs": true,
+      "keepOpen": false,
+      "frame": "black",
+      "printArea": 1.5,
+      "lighting": "spotlights",
+      "brightness": 1,
+      "music": null,
+      "skylights": [
+        { "x0": 6.6, "x1": 12.2, "z0": -11.6, "z1": -7.2 }
+      ],
+      "partitions": [],
+      "benches": [
+        { "x0": 8.3, "x1": 10.5, "z0": -9.68, "z1": -9.12 }
+      ]
+    },
+    {
+      "id": "square",
+      "name": "The Square",
+      "parts": [
+        { "x0": -10, "x1": 10, "z0": -36.4, "z1": -22.4 }
+      ],
+      "height": 5.6,
+      "finish": "plaster",
+      "hangs": true,
+      "keepOpen": false,
+      "frame": "float",
+      "printArea": 2.1,
+      "lighting": "daylight",
+      "brightness": 1,
+      "music": null,
+      "skylights": [
+        { "x0": -8.7, "x1": -6.3, "z0": -33.5, "z1": -25.3 },
+        { "x0": -2.4, "x1": 2.4, "z0": -33.5, "z1": -25.3 },
+        { "x0": 6.3, "x1": 8.7, "z0": -33.5, "z1": -25.3 }
+      ],
+      "partitions": [
+        { "x0": -4.8, "x1": -4.4, "z0": -32.4, "z1": -26.6, "height": 3.6, "spare": true },
+        { "x0": 4.4, "x1": 4.8, "z0": -32.4, "z1": -26.6, "height": 3.6, "spare": true }
+      ],
+      "benches": [
+        { "x0": -0.28, "x1": 0.28, "z0": -30.6, "z1": -28.4 }
+      ]
+    },
+    {
+      "id": "market",
+      "name": "The Market",
+      "parts": [
+        { "x0": 4.4, "x1": 18.4, "z0": 10.4, "z1": 19 }
+      ],
+      "height": 4.4,
+      "finish": "warm",
+      "hangs": true,
+      "keepOpen": false,
+      "frame": "black",
+      "printArea": 1.35,
+      "lighting": "daylight",
+      "brightness": 1,
+      "music": null,
+      "skylights": [
+        { "x0": 6.4, "x1": 16.4, "z0": 11.5, "z1": 13.3 },
+        { "x0": 6.4, "x1": 16.4, "z0": 16.1, "z1": 17.9 }
+      ],
+      "partitions": [
+        { "x0": 8.8, "x1": 14.4, "z0": 14.5, "z1": 14.9, "height": 3.3, "spare": true }
+      ],
+      "benches": []
+    },
+    {
+      "id": "reflections",
+      "name": "Reflections",
+      "parts": [
+        { "x0": -18.4, "x1": -4.4, "z0": -22, "z1": -14.4 }
+      ],
+      "height": 4.4,
+      "finish": "concrete",
+      "hangs": true,
+      "keepOpen": false,
+      "frame": "mat",
+      "printArea": 1.25,
+      "lighting": "daylight",
+      "brightness": 1,
+      "music": null,
+      "skylights": [
+        { "x0": -16.6, "x1": -12.8, "z0": -20.2, "z1": -16.2 },
+        { "x0": -10, "x1": -6.2, "z0": -20.2, "z1": -16.2 }
+      ],
+      "partitions": [],
+      "benches": [
+        { "x0": -12.5, "x1": -10.3, "z0": -18.48, "z1": -17.92 }
+      ]
+    },
+    {
+      "id": "side-streets",
+      "name": "Side Streets",
+      "parts": [
+        { "x0": 4.4, "x1": 18.4, "z0": -22, "z1": -14.8 }
+      ],
+      "height": 4.4,
+      "finish": "plaster",
+      "hangs": true,
+      "keepOpen": false,
+      "frame": "black",
+      "printArea": 1.25,
+      "lighting": "daylight",
+      "brightness": 1,
+      "music": null,
+      "skylights": [
+        { "x0": 6.2, "x1": 10, "z0": -20.2, "z1": -16.6 },
+        { "x0": 12.8, "x1": 16.6, "z0": -20.2, "z1": -16.6 }
+      ],
+      "partitions": [],
+      "benches": [
+        { "x0": 10.3, "x1": 12.5, "z0": -18.68, "z1": -18.12 }
+      ]
+    },
+    {
+      "id": "quiet-hours",
+      "name": "Quiet Hours",
+      "parts": [
+        { "x0": -22.4, "x1": -10.4, "z0": 10.4, "z1": 19 }
+      ],
+      "height": 4.4,
+      "finish": "plaster",
+      "hangs": true,
+      "keepOpen": false,
+      "frame": "mat",
+      "printArea": 1.15,
+      "lighting": "daylight",
+      "brightness": 1,
+      "music": null,
+      "skylights": [
+        { "x0": -19.4, "x1": -13.4, "z0": 12.6, "z1": 16.8 }
+      ],
+      "partitions": [],
+      "benches": [
+        { "x0": -17.5, "x1": -15.3, "z0": 14.42, "z1": 14.98 }
+      ]
+    },
+    {
+      "id": "station",
+      "name": "The Station",
+      "parts": [
+        { "x0": -12, "x1": 6, "z0": 19.4, "z1": 31.4 }
+      ],
+      "height": 5.4,
+      "finish": "warm",
+      "hangs": true,
+      "keepOpen": false,
+      "frame": "float",
+      "printArea": 1.9,
+      "lighting": "daylight",
+      "brightness": 1,
+      "music": null,
+      "skylights": [
+        { "x0": -10.9, "x1": -8.5, "z0": 21.6, "z1": 29.2 },
+        { "x0": -5.4, "x1": -0.6, "z0": 21.6, "z1": 29.2 },
+        { "x0": 2.5, "x1": 4.9, "z0": 21.6, "z1": 29.2 }
+      ],
+      "partitions": [
+        { "x0": -7.7, "x1": -7.3, "z0": 22.6, "z1": 28.2, "height": 3.6, "spare": true },
+        { "x0": 1.3, "x1": 1.7, "z0": 22.6, "z1": 28.2, "height": 3.6, "spare": true }
+      ],
+      "benches": [
+        { "x0": -3.28, "x1": -2.72, "z0": 24.3, "z1": 26.5 }
+      ]
+    }
+  ],
+  "doors": [
+    {
+      "id": "door-1",
+      "rooms": ["foyer", "avenue"],
+      "axis": "z",
+      "planes": [10.4, 10],
+      "from": -2.2,
+      "to": 3,
+      "height": 3.4
+    },
+    {
+      "id": "door-2",
+      "rooms": ["avenue", "strangers"],
+      "axis": "x",
+      "planes": [-4, -4.4],
+      "from": 3.7,
+      "to": 6.3,
+      "height": 3
+    },
+    {
+      "id": "door-3",
+      "rooms": ["avenue", "crossings"],
+      "axis": "x",
+      "planes": [4, 4.4],
+      "from": 3.7,
+      "to": 6.3,
+      "height": 3
+    },
+    {
+      "id": "door-4",
+      "rooms": ["avenue", "light-and-shadow"],
+      "axis": "x",
+      "planes": [-4, -4.4],
+      "from": -8.3,
+      "to": -5.7,
+      "height": 3
+    },
+    {
+      "id": "door-5",
+      "rooms": ["avenue", "after-dark"],
+      "axis": "x",
+      "planes": [4, 4.4],
+      "from": -8.3,
+      "to": -5.7,
+      "height": 3
+    },
+    {
+      "id": "door-6",
+      "rooms": ["strangers", "light-and-shadow"],
+      "axis": "z",
+      "planes": [0.4, 0],
+      "from": -12.6,
+      "to": -10.2,
+      "height": 3
+    },
+    {
+      "id": "door-7",
+      "rooms": ["crossings", "after-dark"],
+      "axis": "z",
+      "planes": [-4, -4.4],
+      "from": 10.6,
+      "to": 13,
+      "height": 3
+    },
+    {
+      "id": "door-8",
+      "rooms": ["avenue", "square"],
+      "axis": "z",
+      "planes": [-22, -22.4],
+      "from": -2.2,
+      "to": 2.2,
+      "height": 4.2
+    },
+    {
+      "id": "door-9",
+      "rooms": ["foyer", "market"],
+      "axis": "x",
+      "planes": [4, 4.4],
+      "from": 13.4,
+      "to": 16,
+      "height": 3
+    },
+    {
+      "id": "door-10",
+      "rooms": ["avenue", "reflections"],
+      "axis": "x",
+      "planes": [-4, -4.4],
+      "from": -19.7,
+      "to": -17.1,
+      "height": 3
+    },
+    {
+      "id": "door-11",
+      "rooms": ["avenue", "side-streets"],
+      "axis": "x",
+      "planes": [4, 4.4],
+      "from": -19.7,
+      "to": -17.1,
+      "height": 3
+    },
+    {
+      "id": "door-12",
+      "rooms": ["foyer", "quiet-hours"],
+      "axis": "x",
+      "planes": [-10, -10.4],
+      "from": 13.4,
+      "to": 16,
+      "height": 3
+    },
+    {
+      "id": "door-13",
+      "rooms": ["foyer", "station"],
+      "axis": "z",
+      "planes": [19, 19.4],
+      "from": -4.5,
+      "to": -1.5,
+      "height": 3
+    }
+  ],
+  "start": {
+    "x": -4,
+    "z": 18.4,
+    "yaw": 0.02
+  }
+}

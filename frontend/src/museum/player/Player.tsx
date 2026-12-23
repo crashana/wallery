@@ -348,7 +348,8 @@ export function Player({ building, artworks }: { building: Building; artworks: A
       const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
       // Leave room below for the plaque.
       const fit = Math.max(0.75, outerH / (2 * tan * 0.72), outerW / (2 * tan * camera.aspect * 0.85));
-      const distance = Math.max(0.24, fit / view.zoom);
+      // Never through the wall behind.
+      const distance = Math.max(0.24, Math.min(fit, art.clear - 0.3) / view.zoom);
       const halfH = distance * tan;
       const limitX = Math.max(0, outerW / 2 - halfH * camera.aspect * 0.6);
       const limitY = Math.max(0, outerH / 2 - halfH * 0.6);
@@ -494,7 +495,7 @@ export function Player({ building, artworks }: { building: Building; artworks: A
     const nearId = near?.photo.id ?? null;
     if (nearId !== state.nearId) patch.nearId = nearId;
     if (!!aimed !== state.hovering) patch.hovering = !!aimed;
-    const room = roomAt(player.position.x, player.position.z);
+    const room = roomAt(building.rooms, player.position.x, player.position.z);
     if (room && room.id !== state.roomId) patch.roomId = room.id;
     if (!state.oriented && body.travelled > 4 && body.turned > 0.5) patch.oriented = true;
     if (Object.keys(patch).length) state.set(patch);

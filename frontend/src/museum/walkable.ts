@@ -1,5 +1,5 @@
 import type { Building } from './building.ts';
-import type { Area } from './plan.ts';
+import { doorsOn, runs, type Area } from './plan.ts';
 
 export const BODY_RADIUS = 0.34;
 
@@ -9,13 +9,14 @@ interface Point {
 }
 
 const GRID = 0.25;
+const SKIN = 0.01;
 
 const inside = (a: Area, x: number, z: number) => x >= a.x0 && x <= a.x1 && z >= a.z0 && z <= a.z1;
 
 /**
- * Where the centre of a visitor may be: rooms shrunk by the body radius, joined
- * through the doorways, minus benches and free-standing walls. Since every edge
- * is axis-aligned, trying x and z separately is enough to slide along walls.
+ * Where the centre of a visitor may be: on the floor of a room or in a doorway,
+ * but no closer than the body radius to a wall or a bench. Since every edge is
+ * axis-aligned, trying x and z separately is enough to slide along walls.
  */
 export class Walkable {
   private readonly free: Area[];
@@ -23,22 +24,28 @@ export class Walkable {
 
   constructor({ rooms, doors }: Building, r = BODY_RADIUS) {
     this.free = [
-      ...rooms.map(({ bounds: b }) => ({ x0: b.x0 + r, x1: b.x1 - r, z0: b.z0 + r, z1: b.z1 - r })),
+      ...rooms.flatMap((room) => room.tiles),
       ...doors.map((d) => {
-        const p0 = Math.min(...d.planes) - r;
-        const p1 = Math.max(...d.planes) + r;
-        return d.axis === 'x'
-          ? { x0: p0, x1: p1, z0: d.from + r, z1: d.to - r }
-          : { x0: d.from + r, x1: d.to - r, z0: p0, z1: p1 };
+        const p0 = Math.min(...d.planes);
+        const p1 = Math.max(...d.planes);
+        return d.axis === 'x' ? { x0: p0, x1: p1, z0: d.from + r, z1: d.to - r } : { x0: d.from + r, x1: d.to - r, z0: p0, z1: p1 };
       }),
     ];
-    this.blocked = rooms
-      .flatMap((room) => [...room.partitions, ...room.benches])
-      .map((a) => ({ x0: a.x0 - r, x1: a.x1 + r, z0: a.z0 - r, z1: a.z1 + r }));
+    const around = (a: Area) => ({ x0: a.x0 - r, x1: a.x1 + r, z0: a.z0 - r, z1: a.z1 + r });
+    this.blocked = rooms.flatMap((room) => [
+      ...[...room.partitions, ...room.benches].map(around),
+      ...room.walls.flatMap((w) =>
+        runs(w, doorsOn(doors, room.id, w)).map(([u0, u1]) => {
+          // From the face of the wall into the room; what lies behind it is another room's business.
+          const [d0, d1] = w.sign === 1 ? [w.d - SKIN, w.d + r] : [w.d - r, w.d + SKIN];
+          return w.axis === 0 ? { x0: d0, x1: d1, z0: u0 - r, z1: u1 + r } : { x0: u0 - r, x1: u1 + r, z0: d0, z1: d1 };
+        }),
+      ),
+    ]);
   }
 
   has(x: number, z: number): boolean {
-    return this.free.some((a) => inside(a, x, z)) && !this.blocked.some((a) => inside(a, x, z));
+    return this.free.some((a) => inside(a, x, z)) && !this.blocked.some((a) => x > a.x0 && x < a.x1 && z > a.z0 && z < a.z1);
   }
 
   /** Moves as far as allowed, sliding along whatever is in the way. */

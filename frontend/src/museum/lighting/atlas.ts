@@ -13,13 +13,27 @@ export interface Atlas {
   charts: Chart[];
 }
 
-/** Packs one rectangle of lightmap per surface, on shelves, tallest first. */
+/** Tall enough for a large museum in full detail; beyond it, everything is lit a little more coarsely. */
+const MAX_HEIGHT = 2600;
+
+/** Packs one rectangle of lightmap per surface. */
 export function packAtlas(surfaces: Surface[], width = 1024): Atlas {
+  let detail = 1;
+  let atlas = pack(surfaces, width, detail);
+  while (atlas.height > MAX_HEIGHT) {
+    detail *= Math.min(0.95, Math.sqrt(MAX_HEIGHT / atlas.height));
+    atlas = pack(surfaces, width, detail);
+  }
+  return atlas;
+}
+
+/** On shelves, tallest first. */
+function pack(surfaces: Surface[], width: number, detail: number): Atlas {
   const charts: Chart[] = surfaces.map((s) => ({
     x: 0,
     y: 0,
-    w: Math.min(width, Math.max(2, Math.ceil((s.u1 - s.u0) * s.density) + 1)),
-    h: Math.max(2, Math.ceil((s.v1 - s.v0) * s.density) + 1),
+    w: Math.min(width, Math.max(2, Math.ceil((s.u1 - s.u0) * s.density * detail) + 1)),
+    h: Math.max(2, Math.ceil((s.v1 - s.v0) * s.density * detail) + 1),
   }));
   let x = 0;
   let y = 0;

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import * as THREE from 'three';
-import { TRACK_OFFSET, trackHeight, type Spot } from '../lighting/spots.ts';
-import { roomById } from '../plan.ts';
+import { trackHeight, trackOffset, type Spot } from '../lighting/spots.ts';
+import type { FloorPlan, Room } from '../plan.ts';
 import type { Artwork } from '../types.ts';
 import { linear, WallShapes, type FaceColors } from './geometry.ts';
 
@@ -9,25 +9,40 @@ const BLACK = linear('#1b1a19');
 const GLOW = [1, 0.95, 0.84] as const;
 const TRACK: FaceColors = { front: linear('#22211f'), side: linear('#22211f'), top: linear('#3a3937'), bottom: linear('#121211') };
 
+/** The free stretch around u, along a line parallel to a wall. */
+function extent(room: Room, axis: 0 | 2, line: number, u: number): [number, number] {
+  let low = -Infinity;
+  let high = Infinity;
+  // Walls that cross the line stand on the other axis.
+  for (const w of room.walls) {
+    if (w.axis === axis || line <= w.u0 || line >= w.u1) continue;
+    if (w.d <= u) low = Math.max(low, w.d);
+    else high = Math.min(high, w.d);
+  }
+  return [low, high];
+}
+
 /** Lighting track and lamp heads: the visible source of every pool of light in the bake. */
-export function Fixtures({ artworks, spots }: { artworks: Artwork[]; spots: Spot[] }) {
+export function Fixtures({ plan, artworks, spots }: { plan: FloorPlan; artworks: Artwork[]; spots: Spot[] }) {
   const geometry = useMemo(() => {
     const s = new WallShapes();
     const walls = new Map<string, Artwork[]>();
     for (const a of artworks) {
-      const key = `${a.roomId}/${a.axis}/${a.sign}/${a.axis === 0 ? a.x : a.z}`;
+      const key = `${a.roomId}/${a.axis}/${a.sign}/${a.axis === 0 ? a.x : a.z}/${trackOffset(a)}`;
       walls.set(key, [...(walls.get(key) ?? []), a]);
     }
 
     for (const group of walls.values()) {
       const a = group[0]!;
-      const room = roomById(a.roomId)!;
-      const y = trackHeight(a.roomId);
+      const room = plan.room(a.roomId)!;
+      const y = trackHeight(room);
       const along = group.map((g) => (g.axis === 0 ? g.z : g.x));
-      const [low, high] = a.axis === 0 ? [room.bounds.z0, room.bounds.z1] : [room.bounds.x0, room.bounds.x1];
-      const from = Math.max(low + 0.1, Math.min(...along) - 0.9);
-      const to = Math.min(high - 0.1, Math.max(...along) + 0.9);
-      const line = (a.axis === 0 ? a.x : a.z) + a.sign * TRACK_OFFSET;
+      const reach = [Math.min(...along), Math.max(...along)] as const;
+      const line = (a.axis === 0 ? a.x : a.z) + a.sign * trackOffset(a);
+      // As far as the room goes where the track hangs, which in an L is not the same everywhere.
+      const [low, high] = extent(room, a.axis, line, (reach[0] + reach[1]) / 2);
+      const from = Math.max(low + 0.1, reach[0] - 0.9);
+      const to = Math.min(high - 0.1, reach[1] + 0.9);
       s.at(0, 0, 0, 0);
       const bar = (u0: number, u1: number, half: number, y0: number, y1: number) =>
         a.axis === 0 ? s.box(line - half, line + half, y0, y1, u0, u1, TRACK) : s.box(u0, u1, y0, y1, line - half, line + half, TRACK);
@@ -47,7 +62,7 @@ export function Fixtures({ artworks, spots }: { artworks: Artwork[]; spots: Spot
       s.at(0, 0, 0, 0).box(back.x - 0.007, back.x + 0.007, back.y, back.y + 0.1, back.z - 0.007, back.z + 0.007, TRACK);
     }
     return s.build();
-  }, [artworks, spots]);
+  }, [plan, artworks, spots]);
 
   return (
     <mesh geometry={geometry} frustumCulled={false}>

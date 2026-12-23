@@ -7,6 +7,8 @@ import { initAuth } from './auth.ts';
 import { config, DEFAULT_PASSWORD } from './config.ts';
 import { migrate, pool, waitForDatabase } from './db.ts';
 import { prepareStorage } from './images.ts';
+import { sweepMusic } from './music.ts';
+import { getPlans } from './plan.ts';
 import { adminRoutes } from './routes/admin.ts';
 import { authRoutes } from './routes/auth.ts';
 import { publicRoutes } from './routes/public.ts';
@@ -23,6 +25,8 @@ await prepareStorage();
 await waitForDatabase();
 await migrate();
 await initAuth();
+const { draft, published } = await getPlans();
+await sweepMusic([draft, published]).catch((error) => app.log.error(error));
 
 await app.register(cookie);
 await app.register(rateLimit, { global: false });

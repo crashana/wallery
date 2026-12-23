@@ -1,6 +1,7 @@
 import type { RGB } from './lighting/palette.ts';
 import { lightFor, type RoomLight } from './lighting/presets.ts';
-import { DOORS, ROOMS, type Area, type Door, type Finish, type Room } from './plan.ts';
+import { doorsOn, runs, type Area, type Door, type Finish, type FloorPlan, type Room, type TitlePlace } from './plan.ts';
+import { depth, isReversed, width, type Wall } from './shape.ts';
 
 /**
  * Turns the plan into flat, axis-aligned, one-sided surfaces: exactly the faces a
@@ -44,11 +45,23 @@ export interface HangingSpan {
   u0: number;
   u1: number;
   reverse: boolean;
-  /** Free-standing walls are filled after the perimeter. */
-  partition: boolean;
+  /** A free-standing wall that is only put up when it is needed. */
+  spare: boolean;
+  /** What it looks at across the room. */
+  across: Facing[];
+  /** Free floor in front of it. The narrow end of a free-standing wall does not count. */
+  clear: number;
+}
+
+/** A wall opposite: how far away it is, and which stretch it covers. */
+interface Facing {
+  distance: number;
+  u0: number;
+  u1: number;
 }
 
 export interface Building {
+  plan: FloorPlan;
   rooms: Room[];
   doors: Door[];
   surfaces: Surface[];
@@ -61,24 +74,13 @@ const SKYLIGHT_DEPTH = 0.55;
 const CORNER_MARGIN = 0.55;
 const MIN_SPAN = 1.3;
 
-/** The building as it stands for one exhibition: rooms in use, and no free-standing wall without a picture. */
-export function openRooms(open: ReadonlySet<string>, bare: ReadonlySet<string> = new Set()): { rooms: Room[]; doors: Door[] } {
+/** The building as it stands for one exhibition: rooms in use, and no spare wall without a picture. */
+export function openRooms(plan: FloorPlan, open: ReadonlySet<string>, bare: ReadonlySet<string> = new Set()): { rooms: Room[]; doors: Door[] } {
   return {
-    rooms: ROOMS.filter((r) => open.has(r.id)).map((r) => (bare.has(r.id) ? { ...r, partitions: [] } : r)),
-    doors: DOORS.filter((d) => d.rooms.every((id) => open.has(id))),
+    rooms: plan.rooms.filter((r) => open.has(r.id)).map((r) => (bare.has(r.id) ? { ...r, partitions: r.partitions.filter((p) => !p.spare) } : r)),
+    doors: plan.doors.filter((d) => d.rooms.every((id) => open.has(id))),
   };
 }
-
-const wallsOf = (b: Area) =>
-  [
-    { side: 'west', axis: 0, sign: 1, d: b.x0, u0: b.z0, u1: b.z1 },
-    { side: 'north', axis: 2, sign: 1, d: b.z0, u0: b.x0, u1: b.x1 },
-    { side: 'east', axis: 0, sign: -1, d: b.x1, u0: b.z0, u1: b.z1 },
-    { side: 'south', axis: 2, sign: -1, d: b.z1, u0: b.x0, u1: b.x1 },
-  ] as const;
-
-const doorsOnWall = (doors: Door[], roomId: string, axis: 0 | 2, d: number) =>
-  doors.filter((door) => (door.axis === 'x' ? 0 : 2) === axis && door.rooms.some((id, i) => id === roomId && door.planes[i] === d));
 
 function boxFaces(a: Area, y0: number, y1: number, material: Material, faces: { top?: boolean; bottom?: boolean }, density: number): Unzoned[] {
   const base = { material, holes: [], density };
@@ -93,29 +95,38 @@ function boxFaces(a: Area, y0: number, y1: number, material: Material, faces: { 
   return out;
 }
 
-export function buildBuilding(open: ReadonlySet<string>, bare?: ReadonlySet<string>, lightOf: (room: Room) => RoomLight = (room) => lightFor(room)): Building {
-  const { rooms, doors } = openRooms(open, bare);
+export function buildBuilding(
+  plan: FloorPlan,
+  open: ReadonlySet<string>,
+  bare?: ReadonlySet<string>,
+  lightOf: (room: Room) => RoomLight = lightFor,
+): Building {
+  const { rooms, doors } = openRooms(plan, open, bare);
   const surfaces: Surface[] = [];
   let zone = 0;
   const add = (...list: Unzoned[]) => surfaces.push(...list.map((s) => ({ ...s, zone })));
 
   for (const room of rooms) {
     zone++;
-    const b = room.bounds;
     const { sky, panel } = lightOf(room);
     const skylights = sky ? room.skylights : [];
-    const flat = { u0: b.x0, u1: b.x1, v0: b.z0, v1: b.z1 };
-    add({ axis: 1, sign: 1, d: 0, ...flat, holes: [], material: 'floor', density: FLAT });
-    add({
-      axis: 1, sign: -1, d: room.height, ...flat,
-      holes: skylights.map((s) => ({ u0: s.x0, u1: s.x1, v0: s.z0, v1: s.z1 })),
-      material: 'ceiling', density: FLAT,
-    });
+    for (const t of room.tiles) {
+      const flat = { u0: t.x0, u1: t.x1, v0: t.z0, v1: t.z1 };
+      const above = skylights.filter((s) => s.x0 >= t.x0 && s.x1 <= t.x1 && s.z0 >= t.z0 && s.z1 <= t.z1);
+      add(
+        { axis: 1, sign: 1, d: 0, ...flat, holes: [], material: 'floor', density: FLAT },
+        {
+          axis: 1, sign: -1, d: room.height, ...flat,
+          holes: above.map((s) => ({ u0: s.x0, u1: s.x1, v0: s.z0, v1: s.z1 })),
+          material: 'ceiling', density: FLAT,
+        },
+      );
+    }
 
-    for (const w of wallsOf(b)) {
+    for (const w of room.walls) {
       add({
-        axis: w.axis, sign: w.sign, d: w.d, u0: w.u0, u1: w.u1, v0: 0, v1: room.height,
-        holes: doorsOnWall(doors, room.id, w.axis, w.d).map((door) => ({ u0: door.from, u1: door.to, v0: 0, v1: door.height })),
+        ...w, v0: 0, v1: room.height,
+        holes: doorsOn(doors, room.id, w).map((door) => ({ u0: door.from, u1: door.to, v0: 0, v1: door.height })),
         material: room.finish, density: WALL,
       });
     }
@@ -152,7 +163,7 @@ export function buildBuilding(open: ReadonlySet<string>, bare?: ReadonlySet<stri
       { axis: jambAxis, sign: -1, d: to, u0: p0, u1: p1, v0: 0, v1: height, ...reveal },
     );
   }
-  return { rooms, doors, surfaces };
+  return { plan, rooms, doors, surfaces };
 }
 
 /** Splits a surface with holes into solid rectangles. */
@@ -177,34 +188,52 @@ export function solidPieces(s: Surface): Span2[] {
   return pieces;
 }
 
-/** Wall runs of one room, in the order a visitor walks them. */
-export function hangingSpans(room: Room, doors: Door[]): HangingSpan[] {
-  const walls = wallsOf(room.bounds);
-  const start = walls.findIndex((w) => w.side === room.firstWall);
+/** Walls closer together than this leave no room to stand back from a picture. */
+const TIGHT = 1.4;
+const FAR = 20;
+
+/** Free floor in front of a stretch of wall, ignoring anything that covers less than `least` of it. */
+export const clearance = (across: Facing[], u0: number, u1: number, least = 0): number =>
+  Math.min(FAR, ...across.filter((o) => Math.min(o.u1, u1) - Math.max(o.u0, u0) > least).map((o) => o.distance));
+
+function opposite(room: Room, { axis, sign, d }: Pick<Wall, 'axis' | 'sign' | 'd'>, self?: Area): Facing[] {
+  const across = [
+    ...room.walls.filter((w) => w.axis === axis && w.sign !== sign).map((w) => ({ at: w.d, u0: w.u0, u1: w.u1 })),
+    ...room.partitions.filter((p) => p !== self).map((p) =>
+      axis === 0 ? { at: sign === 1 ? p.x0 : p.x1, u0: p.z0, u1: p.z1 } : { at: sign === 1 ? p.z0 : p.z1, u0: p.x0, u1: p.x1 },
+    ),
+  ];
+  return across.map(({ at, u0, u1 }) => ({ distance: (at - d) * sign, u0, u1 })).filter((o) => o.distance > -1e-6);
+}
+
+/** Stretches of one room that can carry pictures, in the order a visitor walks them. */
+export function hangingSpans(room: Room, doors: Door[], title: TitlePlace | null = null): HangingSpan[] {
   const spans: HangingSpan[] = [];
+  const add = (wall: Wall, openings: Door[], margin: number, spare: boolean, self?: Area) => {
+    const facing = opposite(room, wall, self);
+    const blocked = [
+      ...openings,
+      ...facing.filter((o) => o.distance < TIGHT).map((o) => ({ from: o.u0, to: o.u1 })),
+      ...(title && title.axis === wall.axis && title.sign === wall.sign && title.d === wall.d ? [{ from: title.u0, to: title.u1 }] : []),
+    ].filter((o) => o.to > wall.u0 && o.from < wall.u1);
+    const reverse = isReversed(wall);
+    const found = runs(wall, blocked).map(([from, to]): HangingSpan => {
+      const u0 = from + margin;
+      const u1 = to - margin;
+      const across = facing.filter((o) => o.distance >= TIGHT);
+      return { roomId: room.id, axis: wall.axis, sign: wall.sign, d: wall.d, u0, u1, reverse, spare, across, clear: clearance(across, u0, u1, 1) };
+    });
+    spans.push(...(reverse ? found.reverse() : found));
+  };
 
-  for (let i = 0; i < 4; i++) {
-    const w = walls[(start + i) % 4]!;
-    const reverse = w.side === 'west' || w.side === 'south';
-    const base = { roomId: room.id, axis: w.axis, sign: w.sign, d: w.d, reverse, partition: false };
-    const runs: HangingSpan[] = [];
-    let u = w.u0;
-    for (const door of doorsOnWall(doors, room.id, w.axis, w.d).sort((a, b) => a.from - b.from)) {
-      runs.push({ ...base, u0: u + CORNER_MARGIN, u1: door.from - CORNER_MARGIN });
-      u = door.to;
-    }
-    runs.push({ ...base, u0: u + CORNER_MARGIN, u1: w.u1 - CORNER_MARGIN });
-    spans.push(...(reverse ? runs.reverse() : runs));
-  }
-
+  for (const wall of room.walls) add(wall, doorsOn(doors, room.id, wall), CORNER_MARGIN, false);
   for (const p of room.partitions) {
-    const alongZ = p.z1 - p.z0 > p.x1 - p.x0;
-    const [u0, u1] = alongZ ? [p.z0, p.z1] : [p.x0, p.x1];
-    const faces: [1 | -1, number][] = alongZ ? [[-1, p.x0], [1, p.x1]] : [[-1, p.z0], [1, p.z1]];
-    for (const [sign, d] of faces) {
-      const axis = alongZ ? 0 : 2;
-      const reverse = axis === 0 ? sign === 1 : sign === -1;
-      spans.push({ roomId: room.id, axis, sign, d, u0: u0 + 0.35, u1: u1 - 0.35, reverse, partition: true });
+    if (depth(p) > width(p)) {
+      add({ axis: 0, sign: -1, d: p.x0, u0: p.z0, u1: p.z1 }, [], 0.35, p.spare, p);
+      add({ axis: 0, sign: 1, d: p.x1, u0: p.z0, u1: p.z1 }, [], 0.35, p.spare, p);
+    } else {
+      add({ axis: 2, sign: -1, d: p.z0, u0: p.x0, u1: p.x1 }, [], 0.35, p.spare, p);
+      add({ axis: 2, sign: 1, d: p.z1, u0: p.x0, u1: p.x1 }, [], 0.35, p.spare, p);
     }
   }
   return spans.filter((s) => s.u1 - s.u0 >= MIN_SPAN);

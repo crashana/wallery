@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { roomById } from '../museum/plan.ts';
 import { sound } from '../museum/player/sound.ts';
 import { useMuseum } from '../museum/store.ts';
 import type { Exhibition, Photo } from '../museum/types.ts';
@@ -77,7 +76,7 @@ function Plaque({ photo }: { photo: Photo }) {
   );
 }
 
-function Hud({ exhibition }: { exhibition: Exhibition }) {
+function Hud({ exhibition, draft }: { exhibition: Exhibition; draft: boolean }) {
   const { focusId, nearId, hovering, roomId, oriented, mapOpen, sound: soundOn, set } = useMuseum();
   const byId = useMemo(() => new Map(exhibition.photos.map((p) => [p.id, p])), [exhibition]);
   const focused = focusId ? byId.get(focusId) : undefined;
@@ -85,15 +84,15 @@ function Hud({ exhibition }: { exhibition: Exhibition }) {
 
   useEffect(() => sound.setEnabled(soundOn), [soundOn]);
   useEffect(() => {
-    const room = exhibition.rooms[roomId];
-    sound.music(room?.music ? { src: room.music.src, volume: room.volume } : null);
+    sound.music(exhibition.plan.rooms.find((r) => r.id === roomId)?.music ?? null);
   }, [exhibition, roomId]);
 
   return (
     <>
       {!focused && (
-        <p className="room-name" key={roomId}>{exhibition.roomNames[roomId] || roomById(roomId)?.name}</p>
+        <p className="room-name" key={roomId}>{exhibition.plan.rooms.find((r) => r.id === roomId)?.name}</p>
       )}
+      {draft && !focused && <p className="draft">Draft of the floor plan, with every room open. Only you can see it.</p>}
       {!focused && (
         <nav className="tools" aria-label="Museum">
           <button onClick={() => set({ mapOpen: !mapOpen })} aria-pressed={mapOpen}>Map <Key>M</Key></button>
@@ -117,7 +116,7 @@ function Hud({ exhibition }: { exhibition: Exhibition }) {
   );
 }
 
-export function Overlay({ exhibition }: { exhibition: Exhibition }) {
+export function Overlay({ exhibition, draft }: { exhibition: Exhibition; draft: boolean }) {
   const phase = useMuseum((s) => s.phase);
   const veiled = useMuseum((s) => s.veiled);
   const hovering = useMuseum((s) => s.hovering && !s.focusId);
@@ -128,7 +127,7 @@ export function Overlay({ exhibition }: { exhibition: Exhibition }) {
   return (
     <div className="overlay">
       <Welcome exhibition={exhibition} />
-      {phase === 'exploring' && <Hud exhibition={exhibition} />}
+      {phase === 'exploring' && <Hud exhibition={exhibition} draft={draft} />}
       <div className={`veil ${veiled ? 'down' : ''}`} aria-hidden="true" />
     </div>
   );

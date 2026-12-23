@@ -1,6 +1,6 @@
 # Wallery
 
-An online photo gallery you can walk through: a 3D museum in the browser. Visitors move through it in first person; you hang the pictures, light the rooms and choose the music from a small admin panel.
+An online photo gallery you can walk through: a 3D museum in the browser. Visitors move through it in first person; you draw the rooms, hang the pictures, set the light and choose the music from a small admin panel.
 
 Built with React, Three.js, Fastify and PostgreSQL. The museum itself carries whatever title you give it in the admin panel; a new one starts out as “Passersby”.
 
@@ -53,14 +53,32 @@ cp .env.example .env
 
 The museum needs WebGL 2. Without it, visitors get a plain scrolling gallery of the same photographs.
 
+## Drawing the rooms
+
+A new museum comes with twelve rooms. **Floor plan** in the admin panel shows them from above, and everything in it can be changed, or cleared to start from one empty room.
+
+- **Room**: drag from corner to corner. Drag a room to move it, or its handles to resize it; exact metres can be typed on the right. Rooms settle against each other at the thickness of a wall, and a new one gets its first door by itself.
+- **Other shapes**: *Add a part* joins another rectangle to a room, for an L, a T, a U or a ring. Walls are always at right angles.
+- **Door**: click a wall that two rooms share, then drag the door along it or set its width and height.
+- **Wall** and **Bench** put free-standing walls and benches in a room. A wall can be set to appear only when the others are full.
+- **Entrance**: drag the yellow arrow to choose where visitors arrive, and its dot to choose where they look. The exhibition's title goes on the wall they face.
+- **Each room**, new or old, has everything about it on the right once you select it: name, size, ceiling, light, music, wall finish, frames and print size. Skylights are laid out to suit its shape.
+- **Light** is daylight, overcast, golden hour, blue hour or spotlights only, with its own brightness. Spotlights shine on photographs, so an empty room keeps daylight.
+- **Music** is an MP3, M4A or OGG file with its own volume. It fades in as visitors enter and repeats while they stay.
+
+Changes save as a draft that only you see. **Walk through it** opens the draft in 3D, and **Publish** shows it to visitors. Mistakes such as overlapping rooms or a blocked way are pointed out as you draw and have to be solved first. When a room is removed, its photographs return to *Automatic* and its music goes with it; the panel lists both before you confirm. Music files that no room has used for a day are deleted.
+
+`Ctrl`/`Cmd` `Z` undoes, `Delete` removes what is selected, and the arrow keys nudge it.
+
+A plan holds up to 60 rooms and 6000 m². The larger it is, the longer the rooms take to light when a visitor arrives.
+
 ## Hanging photographs
 
 - **Upload** one or many files, or drop them onto a room. JPEG, PNG, WebP, TIFF and AVIF are accepted.
-- **Rooms**: new photographs go to *Automatic*, where the museum picks a wall. Drag one into a room to choose, and drag within a room to reorder. A room stays closed, and off the map, until something hangs in it. Only the foyer and The Avenue are always open.
+- **Rooms**: new photographs go to *Automatic*, where the museum picks a wall. Drag one into a room to choose, and drag within a room to reorder. A room stays closed, and off the map, until something hangs in it. The way to a room with photographs is always open, and a room can be set to stay open while empty.
 - **Camera details** are read from each file. Type over a value, add a missing one, or untick it to leave it off the plaque. The file's own value is always kept.
 - **Hide** takes a photograph off the wall and keeps everything. **Delete** erases it, original included.
-- **Light and music** gives each room its own light (daylight, overcast, golden hour, blue hour or spotlights only), brightness and background music. Music is an MP3, M4A or OGG file; it fades in as visitors enter and repeats while they stay.
-- **Wall texts** sets the exhibition title, introduction and room names.
+- **Wall texts** sets the exhibition's title and introduction.
 
 Visitors only ever receive resized WebP copies with all metadata removed. GPS coordinates are never read, and originals are never served.
 
@@ -101,10 +119,13 @@ backend/src/
   routes/          public, auth and admin endpoints
   images.ts        Sharp renditions: 480, 1280 and 3200 px WebP
   exif.ts          reads and tidies camera details
-  rooms.ts         light and music of each room
+  plan.ts          the floor plan, with each room's light and music: storing, checking and publishing it
+  original-plan.json   the rooms a new museum starts with
+  music.ts         music files: accepting them, and clearing out unused ones
   photos.ts, settings.ts, db.ts, auth.ts, samples.ts
 frontend/src/
-  museum/plan.ts       the floor plan: rooms, doors, wall finishes
+  museum/plan.ts       works out the stored floor plan: walls, ways in, which rooms open
+  museum/shape.ts      rooms made of several rectangles
   museum/hang.ts       decides where each photograph goes
   museum/lighting/     light presets, and the bake when a visitor arrives
   museum/scene/        building, floor, frames, lettering
@@ -112,6 +133,7 @@ frontend/src/
   museum/textures/     loads sharper versions as you approach
   ui/                  title screen, plaque, map, fallback gallery
   admin/               admin panel
+  admin/plan/          floor plan editor
 ```
 
-`plan.ts` is the file to edit to change the architecture. The scene, the map, the collisions and the admin panel all follow it. Give every new room its own door to the foyer or The Avenue, so that closing an empty room never cuts another one off.
+The scene, the map, the collisions and the hang all follow the stored plan; nothing about a particular room is written in the code.

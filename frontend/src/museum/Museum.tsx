@@ -7,9 +7,9 @@ import { hangExhibition } from './hang.ts';
 import { LightmapBaker } from './lighting/LightmapBaker.ts';
 import { lightFor, type RoomLight } from './lighting/presets.ts';
 import { pictureLights, titleLights, type Spot } from './lighting/spots.ts';
-import { roomById, START, type Room } from './plan.ts';
+import { layOut, titlePlace, type Room } from './plan.ts';
 import { Player } from './player/Player.tsx';
-import { controls, player } from './player/state.ts';
+import { controls, placeAt, player } from './player/state.ts';
 import { Artworks } from './scene/Artworks.tsx';
 import { Fixtures } from './scene/Fixtures.tsx';
 import { Floor } from './scene/Floor.tsx';
@@ -17,6 +17,7 @@ import { Guide } from './scene/Guide.tsx';
 import { surfaceGeometry } from './scene/geometry.ts';
 import { buildingMaterial, floorMaterial } from './scene/surfaceMaterial.ts';
 import { WallText } from './scene/WallText.tsx';
+import { boundsOf } from './shape.ts';
 import { useMuseum, type Quality } from './store.ts';
 import { drawSurfaceTextures } from './textures/procedural.ts';
 import { TextureStreamer } from './textures/TextureStreamer.ts';
@@ -83,9 +84,9 @@ function Interior({ building, artworks, spots, exhibition, baker }: { building: 
       <mesh geometry={shell} material={shellMaterial} frustumCulled={false} />
       <Floor geometry={floor} material={stone} />
       <Artworks artworks={artworks} streamer={streamer} />
-      <Fixtures artworks={artworks} spots={spots} />
+      <Fixtures plan={building.plan} artworks={artworks} spots={spots} />
       <Guide />
-      <WallText exhibition={exhibition} doors={building.doors} />
+      <WallText exhibition={exhibition} building={building} />
     </>
   );
 }
@@ -119,22 +120,28 @@ const STEPS: { quality: Quality; dpr: number }[] = [
 
 export function Museum({ exhibition, onLost }: { exhibition: Exhibition; onLost: () => void }) {
   const scene = useMemo(() => {
-    const hang = hangExhibition(exhibition.photos);
+    const plan = layOut(exhibition.plan);
+    placeAt(plan.start);
+    const hang = hangExhibition(plan, exhibition.photos);
+    const title = titlePlace(plan);
     const lit = new Set(hang.artworks.map((a) => a.roomId));
     const lightOf = (room: Room): RoomLight => {
-      const light = lightFor(room, exhibition.rooms[room.id]);
-      // Spotlights light pictures. Without any, the avenue would be pitch dark.
-      return light.sky || room.id === 'foyer' || lit.has(room.id) ? light : lightFor(room, { lighting: 'daylight', brightness: 1 });
+      const light = lightFor(room);
+      // Spotlights light pictures and the title. Without any, the room would be pitch dark.
+      return light.sky || (title && room === plan.entrance) || lit.has(room.id) ? light : lightFor({ lighting: 'daylight', brightness: 1 });
     };
-    const foyer = roomById('foyer')!;
-    const spots = pictureLights(hang.artworks, lightOf);
+    const spots = pictureLights(plan, hang.artworks, lightOf);
+    const building = buildBuilding(plan, hang.open, hang.bare, lightOf);
+    const { x0, x1, z0, z1 } = boundsOf(building.rooms.map((r) => r.bounds));
     return {
-      building: buildBuilding(hang.open, hang.bare, lightOf),
+      building,
       artworks: hang.artworks,
       spots,
-      lamps: [...spots, ...titleLights(foyer, lightOf(foyer))],
+      lamps: [...spots, ...titleLights(plan.entrance, title, lightOf(plan.entrance))],
+      far: Math.max(80, Math.hypot(x1 - x0, z1 - z0) + 5),
     };
   }, [exhibition]);
+  useEffect(() => useMuseum.getState().set({ roomId: scene.building.plan.entrance.id }), [scene]);
   const phase = useMuseum((s) => s.phase);
   // Detail only ever steps down: oscillating between levels is worse than either.
   const [level, setLevel] = useState(0);
@@ -144,7 +151,7 @@ export function Museum({ exhibition, onLost }: { exhibition: Exhibition; onLost:
   return (
     <Canvas
       dpr={Math.min(window.devicePixelRatio, step.dpr)}
-      camera={{ fov: 60, near: 0.06, far: 80, position: [START.x, player.position.y, START.z] }}
+      camera={{ fov: 60, near: 0.06, far: scene.far, position: player.position.toArray() }}
       gl={{ antialias: true, powerPreference: 'high-performance', stencil: false, toneMapping: THREE.NeutralToneMapping }}
       onCreated={({ gl }) => {
         gl.setClearColor('#cfccc6');
@@ -152,7 +159,7 @@ export function Museum({ exhibition, onLost }: { exhibition: Exhibition; onLost:
       }}
     >
       {import.meta.env.DEV && <DevHandle />}
-      <World exhibition={exhibition} {...scene} />
+      <World exhibition={exhibition} building={scene.building} artworks={scene.artworks} spots={scene.spots} lamps={scene.lamps} />
       {phase === 'exploring' && (
         <PerformanceMonitor
           ms={400}

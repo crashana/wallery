@@ -1,7 +1,10 @@
 import pg from 'pg';
+import { readFileSync } from 'node:fs';
 import { config } from './config.ts';
 
 export const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
+
+const quoted = (text: string) => `'${text.replaceAll("'", "''")}'`;
 
 /**
  * Ordered, append-only list. Each entry runs once, inside a transaction, and is
@@ -50,6 +53,42 @@ const MIGRATIONS: string[] = [
     music_ext  text,
     music_name text NOT NULL DEFAULT ''
   );
+  `,
+  // The floor plan moves from the code into the database, taking the room names given so far with it.
+  `
+  CREATE TABLE plans (
+    name       text PRIMARY KEY CHECK (name IN ('draft', 'published')),
+    plan       jsonb NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+  );
+  WITH original AS (
+    SELECT ${quoted(readFileSync(new URL('./original-plan.json', import.meta.url), 'utf8'))}::jsonb AS plan
+  ), named AS (
+    SELECT jsonb_agg(
+      CASE WHEN COALESCE(s.room_names ->> (r.room ->> 'id'), '') = '' THEN r.room
+           ELSE jsonb_set(r.room, '{name}', s.room_names -> (r.room ->> 'id')) END
+      ORDER BY r.ord) AS rooms
+    FROM original, settings s, jsonb_array_elements(original.plan -> 'rooms') WITH ORDINALITY AS r(room, ord)
+  )
+  INSERT INTO plans (name, plan)
+  SELECT n.name, jsonb_set(original.plan, '{rooms}', named.rooms)
+  FROM original, named, (VALUES ('draft'), ('published')) AS n(name);
+  ALTER TABLE settings DROP COLUMN room_names;
+  `,
+  // Light and music join the rest of the room in the plan, and are published with it.
+  `
+  UPDATE plans SET plan = jsonb_set(plan, '{rooms}', (
+    SELECT jsonb_agg(
+      r.room || jsonb_build_object(
+        'lighting', COALESCE(s.lighting, r.room ->> 'lighting'),
+        'brightness', COALESCE(s.brightness, 1),
+        'music', CASE WHEN s.music_id IS NOT NULL THEN jsonb_build_object(
+          'src', '/media/' || s.music_id || '/track.' || s.music_ext, 'name', s.music_name, 'volume', s.volume) END
+      ) ORDER BY r.ord)
+    FROM jsonb_array_elements(plan -> 'rooms') WITH ORDINALITY AS r(room, ord)
+    LEFT JOIN rooms s ON s.id = r.room ->> 'id'
+  ));
+  DROP TABLE rooms;
   `,
 ];
 

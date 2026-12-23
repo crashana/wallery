@@ -1,69 +1,57 @@
 /**
- * The floor plan, in metres. x runs east, z runs south, y is up; visitors arrive
- * in the south and look north (−z). Everything else (geometry, light, collision,
- * the hang, the map) is derived from this file.
- *
- *                 ┌────── Square ──────┐
- *                 └───────┐   ┌────────┘
- *   ┌── Reflections ──────┐│ A │┌───── Side Streets ──┐
- *   └──────────────────────  v  ──────────────────────┘
- *        ┌─ Light &  ─────┐│ e │┌─── After ───┐
- *        │   Shadow       ─  n  ─    Dark     │
- *        ├──────  ────────┤│ u │├─────  ──────┤
- *        │  Strangers     ─  e  ─  Crossings  │
- *        └────────────────┘│   │└─────────────┘
- *   ┌── Quiet ───┐┌────────┘   └┐┌──── The ────────┐
- *   │   Hours    ─    Foyer     ─     Market       │
- *   └────────────┘└────   ──────┘└─────────────────┘
- *               ┌──────   ─────────┐
- *               │   The Station    │
- *               └──────────────────┘
- *
- * Rooms without photographs are walled off, so every room that hangs pictures
- * needs a door of its own to the foyer or the avenue: a room reached only
- * through another one would be cut off whenever that one is empty.
+ * The floor plan, in metres. x runs east, z runs south, y is up. It is drawn in
+ * the admin panel and stored in the database; everything else (geometry, light,
+ * collision, the hang, the map) is derived from it here.
  */
 
 import type { LightingId } from './lighting/presets.ts';
+import { boundsOf, contains, isReversed, tilesOf, wallLoops, type Area, type Wall } from './shape.ts';
 
-export interface Area {
-  x0: number;
-  x1: number;
-  z0: number;
-  z1: number;
-}
-
+export type { Area } from './shape.ts';
 export type Finish = 'plaster' | 'warm' | 'concrete';
 export type FrameStyle = 'mat' | 'black' | 'float';
-export type Side = 'west' | 'north' | 'east' | 'south';
 
+/** A free-standing wall. */
 export interface Partition extends Area {
   height: number;
+  /** Put up only once the walls around it are full. */
+  spare: boolean;
 }
 
-export interface Room {
+export interface Music {
+  src: string;
+  /** The file as the admin knows it; visitors are not told. */
+  name?: string;
+  volume: number;
+}
+
+export interface RoomPlan {
   id: string;
   name: string;
-  bounds: Area;
+  /** One rectangle, or several that together make an L, a T or any other square-cornered shape. */
+  parts: Area[];
   height: number;
   finish: Finish;
   /** Whether photographs hang here. */
   hangs: boolean;
+  /** Open to visitors even with nothing on the walls. */
+  keepOpen: boolean;
   frame: FrameStyle;
   /** Typical print area in m² before the hang is scaled to fit. */
   printArea: number;
-  /** The first wall on the visitor's left as they come in; the hang runs clockwise from it. */
-  firstWall: Side;
-  /** Present in every room; the lighting decides whether they are open. */
-  skylights: Area[];
-  /** How the room is lit unless the admin chooses otherwise. */
   lighting: LightingId;
+  /** 1 is as bright as the light was designed. */
+  brightness: number;
+  /** Plays for as long as someone is in the room. */
+  music: Music | null;
+  /** The lighting decides whether they are open. */
+  skylights: Area[];
   partitions: Partition[];
   benches: Area[];
 }
 
 export interface Door {
-  /** Always listed as [nearer the entrance, further in]. */
+  id: string;
   rooms: [string, string];
   /** Axis the opening faces along. */
   axis: 'x' | 'z';
@@ -74,224 +62,193 @@ export interface Door {
   height: number;
 }
 
+/** Where visitors arrive, and which way they look: 0 is north, and it grows to the left. */
+export interface Start {
+  x: number;
+  z: number;
+  yaw: number;
+}
+
+/** What is stored. */
+export interface Plan {
+  rooms: RoomPlan[];
+  doors: Door[];
+  start: Start;
+}
+
+export interface Room extends RoomPlan {
+  bounds: Area;
+  /** The floor as rectangles that do not overlap. */
+  tiles: Area[];
+  /** In the order a visitor walks them, beginning on their left as they come in. */
+  walls: Wall[];
+}
+
+/** The plan, worked out. */
+export interface FloorPlan {
+  rooms: Room[];
+  /** Listed as [nearer the entrance, further in]. */
+  doors: Door[];
+  start: Start;
+  entrance: Room;
+  room: (id: string) => Room | undefined;
+  /** The door each room is first entered by. Rooms nobody can reach have none; nor has the entrance. */
+  wayIn: ReadonlyMap<string, Door>;
+}
+
 export const EYE_HEIGHT = 1.65;
 /** Centre line of every picture: standard museum practice. */
 export const HANG_HEIGHT = 1.55;
+/** Walls between rooms, unless drawn otherwise. */
+export const WALL_THICKNESS = 0.4;
 
-const area = (x0: number, x1: number, z0: number, z1: number): Area => ({ x0, x1, z0, z1 });
+const EPSILON = 1e-6;
 
-export const ROOMS: Room[] = [
-  {
-    id: 'foyer',
-    name: 'Foyer',
-    bounds: area(-10, 4, 10.4, 19),
-    height: 4.2,
-    finish: 'plaster',
-    hangs: false,
-    frame: 'black',
-    printArea: 1.4,
-    firstWall: 'west',
-    skylights: [area(-9.2, -3.2, 11.4, 13.4), area(-1.6, 2.6, 12.6, 17.2)],
-    lighting: 'daylight',
-    partitions: [],
-    benches: [],
-  },
-  {
-    id: 'avenue',
-    name: 'The Avenue',
-    bounds: area(-4, 4, -22, 10),
-    height: 6.4,
-    finish: 'plaster',
-    hangs: true,
-    frame: 'black',
-    printArea: 2,
-    firstWall: 'west',
-    skylights: Array.from({ length: 8 }, (_, i) => area(-1.5, 1.5, 6.6 - i * 4, 9.4 - i * 4)),
-    lighting: 'daylight',
-    partitions: [],
-    benches: [area(-0.28, 0.28, -2.1, 0.1), area(-0.28, 0.28, -15.1, -12.9)],
-  },
-  {
-    id: 'strangers',
-    name: 'Strangers',
-    bounds: area(-14.4, -4.4, 0.4, 10),
-    height: 4.4,
-    finish: 'plaster',
-    hangs: true,
-    frame: 'mat',
-    printArea: 1.15,
-    firstWall: 'south',
-    skylights: [area(-12.2, -6.6, 2.9, 7.5)],
-    lighting: 'daylight',
-    partitions: [],
-    benches: [area(-10.5, -8.3, 4.92, 5.48)],
-  },
-  {
-    id: 'crossings',
-    name: 'Crossings',
-    bounds: area(4.4, 16.4, -4, 10),
-    height: 4.4,
-    finish: 'warm',
-    hangs: true,
-    frame: 'black',
-    printArea: 1.35,
-    firstWall: 'north',
-    skylights: [area(6.6, 9, -1.2, 7.2), area(12.2, 14.6, -1.2, 7.2)],
-    lighting: 'daylight',
-    partitions: [{ ...area(10.4, 10.8, 2.2, 7.8), height: 3.3 }],
-    benches: [],
-  },
-  {
-    id: 'light-and-shadow',
-    name: 'Light & Shadow',
-    bounds: area(-14.4, -4.4, -14, 0),
-    height: 4.4,
-    finish: 'plaster',
-    hangs: true,
-    frame: 'mat',
-    printArea: 1.15,
-    firstWall: 'south',
-    skylights: [area(-13.2, -10.8, -11, -3), area(-8, -5.6, -11, -3)],
-    lighting: 'daylight',
-    partitions: [{ ...area(-9.6, -9.2, -9.8, -4.2), height: 3.3 }],
-    benches: [],
-  },
-  {
-    id: 'after-dark',
-    name: 'After Dark',
-    bounds: area(4.4, 14.4, -14.4, -4.4),
-    height: 4,
-    finish: 'concrete',
-    hangs: true,
-    frame: 'black',
-    printArea: 1.5,
-    firstWall: 'north',
-    skylights: [area(6.6, 12.2, -11.6, -7.2)],
-    lighting: 'spotlights',
-    partitions: [],
-    benches: [area(8.3, 10.5, -9.68, -9.12)],
-  },
-  {
-    id: 'square',
-    name: 'The Square',
-    bounds: area(-10, 10, -36.4, -22.4),
-    height: 5.6,
-    finish: 'plaster',
-    hangs: true,
-    frame: 'float',
-    printArea: 2.1,
-    firstWall: 'west',
-    skylights: [area(-8.7, -6.3, -33.5, -25.3), area(-2.4, 2.4, -33.5, -25.3), area(6.3, 8.7, -33.5, -25.3)],
-    lighting: 'daylight',
-    partitions: [
-      { ...area(-4.8, -4.4, -32.4, -26.6), height: 3.6 },
-      { ...area(4.4, 4.8, -32.4, -26.6), height: 3.6 },
-    ],
-    benches: [area(-0.28, 0.28, -30.6, -28.4)],
-  },
-  {
-    id: 'market',
-    name: 'The Market',
-    bounds: area(4.4, 18.4, 10.4, 19),
-    height: 4.4,
-    finish: 'warm',
-    hangs: true,
-    frame: 'black',
-    printArea: 1.35,
-    firstWall: 'north',
-    skylights: [area(6.4, 16.4, 11.5, 13.3), area(6.4, 16.4, 16.1, 17.9)],
-    lighting: 'daylight',
-    partitions: [{ ...area(8.8, 14.4, 14.5, 14.9), height: 3.3 }],
-    benches: [],
-  },
-  {
-    id: 'reflections',
-    name: 'Reflections',
-    bounds: area(-18.4, -4.4, -22, -14.4),
-    height: 4.4,
-    finish: 'concrete',
-    hangs: true,
-    frame: 'mat',
-    printArea: 1.25,
-    firstWall: 'south',
-    skylights: [area(-16.6, -12.8, -20.2, -16.2), area(-10, -6.2, -20.2, -16.2)],
-    lighting: 'daylight',
-    partitions: [],
-    benches: [area(-12.5, -10.3, -18.48, -17.92)],
-  },
-  {
-    id: 'side-streets',
-    name: 'Side Streets',
-    bounds: area(4.4, 18.4, -22, -14.8),
-    height: 4.4,
-    finish: 'plaster',
-    hangs: true,
-    frame: 'black',
-    printArea: 1.25,
-    firstWall: 'north',
-    skylights: [area(6.2, 10, -20.2, -16.6), area(12.8, 16.6, -20.2, -16.6)],
-    lighting: 'daylight',
-    partitions: [],
-    benches: [area(10.3, 12.5, -18.68, -18.12)],
-  },
-  {
-    id: 'quiet-hours',
-    name: 'Quiet Hours',
-    bounds: area(-22.4, -10.4, 10.4, 19),
-    height: 4.4,
-    finish: 'plaster',
-    hangs: true,
-    frame: 'mat',
-    printArea: 1.15,
-    firstWall: 'south',
-    skylights: [area(-19.4, -13.4, 12.6, 16.8)],
-    lighting: 'daylight',
-    partitions: [],
-    benches: [area(-17.5, -15.3, 14.42, 14.98)],
-  },
-  {
-    id: 'station',
-    name: 'The Station',
-    bounds: area(-12, 6, 19.4, 31.4),
-    height: 5.4,
-    finish: 'warm',
-    hangs: true,
-    frame: 'float',
-    printArea: 1.9,
-    firstWall: 'east',
-    skylights: [area(-10.9, -8.5, 21.6, 29.2), area(-5.4, -0.6, 21.6, 29.2), area(2.5, 4.9, 21.6, 29.2)],
-    lighting: 'daylight',
-    partitions: [
-      { ...area(-7.7, -7.3, 22.6, 28.2), height: 3.6 },
-      { ...area(1.3, 1.7, 22.6, 28.2), height: 3.6 },
-    ],
-    benches: [area(-3.28, -2.72, 24.3, 26.5)],
-  },
-];
+/** Direction the wall around a door faces, on the side of rooms[side]. */
+export const doorSign = (door: Door, side: 0 | 1): 1 | -1 => (door.planes[side] < door.planes[1 - side]! ? -1 : 1);
 
-export const DOORS: Door[] = [
-  { rooms: ['foyer', 'avenue'], axis: 'z', planes: [10.4, 10], from: -2.2, to: 3, height: 3.4 },
-  { rooms: ['avenue', 'strangers'], axis: 'x', planes: [-4, -4.4], from: 3.7, to: 6.3, height: 3 },
-  { rooms: ['avenue', 'crossings'], axis: 'x', planes: [4, 4.4], from: 3.7, to: 6.3, height: 3 },
-  { rooms: ['avenue', 'light-and-shadow'], axis: 'x', planes: [-4, -4.4], from: -8.3, to: -5.7, height: 3 },
-  { rooms: ['avenue', 'after-dark'], axis: 'x', planes: [4, 4.4], from: -8.3, to: -5.7, height: 3 },
-  { rooms: ['strangers', 'light-and-shadow'], axis: 'z', planes: [0.4, 0], from: -12.6, to: -10.2, height: 3 },
-  { rooms: ['crossings', 'after-dark'], axis: 'z', planes: [-4, -4.4], from: 10.6, to: 13, height: 3 },
-  { rooms: ['avenue', 'square'], axis: 'z', planes: [-22, -22.4], from: -2.2, to: 2.2, height: 4.2 },
-  { rooms: ['foyer', 'market'], axis: 'x', planes: [4, 4.4], from: 13.4, to: 16, height: 3 },
-  { rooms: ['avenue', 'reflections'], axis: 'x', planes: [-4, -4.4], from: -19.7, to: -17.1, height: 3 },
-  { rooms: ['avenue', 'side-streets'], axis: 'x', planes: [4, 4.4], from: -19.7, to: -17.1, height: 3 },
-  { rooms: ['foyer', 'quiet-hours'], axis: 'x', planes: [-10, -10.4], from: 13.4, to: 16, height: 3 },
-  { rooms: ['foyer', 'station'], axis: 'z', planes: [19, 19.4], from: -4.5, to: -1.5, height: 3 },
-];
+export const isDoorOn = (door: Door, side: 0 | 1, wall: Wall): boolean =>
+  (door.axis === 'x' ? 0 : 2) === wall.axis &&
+  door.planes[side] === wall.d &&
+  doorSign(door, side) === wall.sign &&
+  door.from >= wall.u0 - EPSILON &&
+  door.to <= wall.u1 + EPSILON;
 
-/** Never sealed, whatever hangs in them: the way in, and the spine. Every other room opens off one of the two. */
-export const ALWAYS_OPEN: ReadonlySet<string> = new Set(['foyer', 'avenue']);
+export const doorsOn = (doors: Door[], roomId: string, wall: Wall): Door[] =>
+  doors.filter((d) => (d.rooms[0] === roomId && isDoorOn(d, 0, wall)) || (d.rooms[1] === roomId && isDoorOn(d, 1, wall)));
 
-/** Title wall on the left, the length of the avenue on the right. */
-export const START = { x: -4, z: 18.4, yaw: 0.02 };
+export const roomAt = (rooms: Room[], x: number, z: number): Room | undefined => rooms.find((r) => r.tiles.some((t) => contains(t, x, z)));
 
-export const roomById = (id: string): Room | undefined => ROOMS.find((r) => r.id === id);
+/** The wall behind someone who has just come in and looks around. */
+function wallBehind(walls: Wall[], { x, z, yaw }: Start): number {
+  const look = [-Math.sin(yaw), -Math.cos(yaw)] as const;
+  let best = 0;
+  let score = -Infinity;
+  walls.forEach((w, i) => {
+    const facing = (w.axis === 0 ? look[0] : look[1]) * w.sign;
+    const distance = ((w.axis === 0 ? x : z) - w.d) * w.sign;
+    const beside = w.axis === 0 ? z >= w.u0 && z <= w.u1 : x >= w.u0 && x <= w.u1;
+    const s = facing * 100 - distance - (beside && distance >= 0 ? 0 : 50);
+    if (s > score) [best, score] = [i, s];
+  });
+  return best;
+}
 
-export const roomAt = (x: number, z: number): Room | undefined =>
-  ROOMS.find(({ bounds: b }) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1);
+export function layOut(plan: Plan): FloorPlan {
+  const shapes = plan.rooms.map((r) => {
+    const tiles = tilesOf(r.parts);
+    const inTile = (s: Area) => tiles.some((t) => s.x0 >= t.x0 && s.x1 <= t.x1 && s.z0 >= t.z0 && s.z1 <= t.z1);
+    return { ...r, bounds: boundsOf(r.parts), tiles, walls: wallLoops(r.parts).flat(), skylights: r.skylights.filter(inTile) };
+  });
+  const byId = new Map(shapes.map((r) => [r.id, r]));
+  const entrance = roomAt(shapes, plan.start.x, plan.start.z) ?? shapes[0]!;
+  const usable = plan.doors.filter((d) => d.rooms.every((id, side) => byId.get(id)?.walls.some((w) => isDoorOn(d, side as 0 | 1, w))));
+
+  // Breadth first from the entrance: which door leads into each room, and how deep it lies.
+  const wayIn = new Map<string, Door>();
+  const order = new Map([[entrance.id, 0]]);
+  for (const id of order.keys()) {
+    for (const door of usable) {
+      const side = door.rooms.indexOf(id);
+      const next = door.rooms[1 - side];
+      if (side < 0 || order.has(next!)) continue;
+      order.set(next!, order.size);
+      wayIn.set(next!, door);
+    }
+  }
+  const doors = usable.map((d): Door => {
+    const [a, b] = d.rooms.map((id) => order.get(id) ?? Infinity);
+    return a! <= b! ? d : { ...d, rooms: [d.rooms[1], d.rooms[0]], planes: [d.planes[1], d.planes[0]] };
+  });
+  for (const [id, door] of wayIn) wayIn.set(id, doors.find((d) => d.id === door.id)!);
+
+  const rooms = shapes.map((r): Room => {
+    const door = wayIn.get(r.id);
+    const entered = door ? r.walls.findIndex((w) => isDoorOn(door, 1, w)) : r === entrance ? wallBehind(r.walls, plan.start) : r.walls.length - 1;
+    return { ...r, walls: [...r.walls.slice(entered + 1), ...r.walls.slice(0, entered + 1)] };
+  });
+  const final = new Map(rooms.map((r) => [r.id, r]));
+  return { rooms, doors, start: plan.start, entrance: final.get(entrance.id)!, room: (id) => final.get(id), wayIn };
+}
+
+export const isReachable = (plan: FloorPlan, id: string): boolean => id === plan.entrance.id || plan.wayIn.has(id);
+
+/** Rooms where photographs can hang and be seen. */
+export const hangingRooms = (plan: FloorPlan): Room[] => plan.rooms.filter((r) => r.hangs && isReachable(plan, r.id));
+
+/**
+ * Rooms open to visitors: those with something on the walls, those kept open on
+ * purpose, and as few empty ones as it takes to reach them.
+ */
+export function openings(plan: FloorPlan, filled: Iterable<string>): Set<string> {
+  const wanted = new Set([plan.entrance.id, ...filled, ...plan.rooms.filter((r) => r.keepOpen).map((r) => r.id)]);
+  const cost = new Map([[plan.entrance.id, 0]]);
+  const from = new Map<string, string>();
+  const queue = [plan.entrance.id];
+  while (queue.length) {
+    // Rooms number in the dozens: a sorted list is all the queue this needs.
+    queue.sort((a, b) => cost.get(a)! - cost.get(b)!);
+    const id = queue.shift()!;
+    for (const door of plan.doors) {
+      const side = door.rooms.indexOf(id);
+      if (side < 0) continue;
+      const next = door.rooms[1 - side]!;
+      const total = cost.get(id)! + (wanted.has(next) ? 0.001 : 1);
+      if (total >= (cost.get(next) ?? Infinity) - 1e-9) continue;
+      cost.set(next, total);
+      from.set(next, id);
+      if (!queue.includes(next)) queue.push(next);
+    }
+  }
+  const open = new Set([plan.entrance.id]);
+  for (const id of wanted) for (let at: string | undefined = id; at && cost.has(at); at = from.get(at)) open.add(at);
+  return open;
+}
+
+export interface TitlePlace extends Wall {
+  /** Size relative to the full lettering. */
+  scale: number;
+}
+
+export const TITLE = { width: 6.7, height: 3.3, middle: 1.83 };
+
+/** Stretches of a wall between its doors. */
+export function runs(wall: Wall, doors: { from: number; to: number }[]): [number, number][] {
+  const out: [number, number][] = [];
+  let u = wall.u0;
+  for (const door of [...doors].sort((a, b) => a.from - b.from)) {
+    if (door.from > u) out.push([u, door.from]);
+    u = Math.max(u, door.to);
+  }
+  if (wall.u1 > u) out.push([u, wall.u1]);
+  return out;
+}
+
+/** The exhibition's title goes on the wall visitors face as they arrive. */
+export function titlePlace({ entrance: room, doors, start }: FloorPlan): TitlePlace | null {
+  let best: TitlePlace | null = null;
+  let top = 0;
+  for (const wall of room.walls) {
+    for (const [u0, u1] of runs(wall, doorsOn(doors, room.id, wall))) {
+      const middle = (u0 + u1) / 2;
+      const [dx, dz] = wall.axis === 0 ? [wall.d - start.x, middle - start.z] : [middle - start.x, wall.d - start.z];
+      const distance = Math.hypot(dx, dz);
+      // Turned away from the visitor.
+      const straight = (wall.axis === 0 ? -dx : -dz) * wall.sign;
+      if (straight < 0.5) continue;
+      const ahead = (dx * -Math.sin(start.yaw) + dz * -Math.cos(start.yaw)) / distance;
+      const scale = Math.min(1, (u1 - u0 - 0.8) / TITLE.width, (2 * (room.height - 0.15 - TITLE.middle)) / TITLE.height);
+      // Ahead, large, near, and not read from the side.
+      const score = (ahead + 1.05) * scale * (1 - Math.min(0.5, distance * 0.015)) * (0.3 + (0.7 * straight) / distance);
+      if (scale < 0.25 || score <= top) continue;
+      top = score;
+      const half = (TITLE.width * scale) / 2;
+      best = { ...wall, u0: middle - half, u1: middle + half, scale };
+    }
+  }
+  return best;
+}
+
+/** The point at `fraction` of a stretch of wall, counted from the viewer's left. */
+export const along = (wall: Wall, fraction: number): number =>
+  isReversed(wall) ? wall.u1 - fraction * (wall.u1 - wall.u0) : wall.u0 + fraction * (wall.u1 - wall.u0);

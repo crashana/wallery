@@ -1,4 +1,5 @@
-import type { ExifField, ExifValues, Photo, RoomSetup } from '../museum/types.ts';
+import type { Plan } from '../museum/plan.ts';
+import type { ExifField, ExifValues, Photo } from '../museum/types.ts';
 
 export interface AdminPhoto extends Photo {
   visible: boolean;
@@ -12,13 +13,16 @@ export interface AdminPhoto extends Photo {
 
 export type PhotoPatch = Partial<Pick<AdminPhoto, 'title' | 'caption' | 'roomId' | 'visible' | 'showExif' | 'exifEdits' | 'exifHidden'>>;
 
-export type AdminRoom = Omit<RoomSetup, 'music'> & { music: { src: string; name: string } | null };
-
 export interface Settings {
   title: string;
   subtitle: string;
   intro: string;
-  roomNames: Record<string, string>;
+}
+
+/** What visitors see, and what is being worked on. */
+export interface Plans {
+  draft: Plan;
+  published: Plan;
 }
 
 export interface Session {
