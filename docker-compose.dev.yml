@@ -1,0 +1,24 @@
+# Live reload without installing Node:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+# Then open http://localhost:5173
+services:
+  frontend:
+    image: node:22-bookworm-slim
+    build: !reset null
+    working_dir: /app
+    command: sh -c "npm ci --no-audit --no-fund && npm run dev"
+    environment:
+      API_URL: http://backend:4000
+    ports: !override
+      - "127.0.0.1:5173:5173"
+    volumes: !override
+      - ./frontend:/app
+      - frontend_modules:/app/node_modules
+
+  backend:
+    command: ["node", "--watch", "src/index.ts"]
+    volumes:
+      - ./backend/src:/app/src:ro
+
+volumes:
+  frontend_modules:

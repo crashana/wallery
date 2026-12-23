@@ -1,0 +1,45 @@
+:root {
+  --ink: #171615;
+  --ink-2: #57544f;
+  --ink-3: #7a766f;
+  --paper: #efeeea;
+  --card: #f8f7f4;
+  --white: #fdfdfb;
+  --line: #d5d2cb;
+  /* Road-marking yellow: used only for "you are here" and "this is selected". */
+  --mark: #f2b705;
+  --danger: #a8281b;
+  --ease: cubic-bezier(0.22, 0.8, 0.25, 1);
+  font-family: 'Archivo Variable', 'Noto Sans Georgian', 'Helvetica Neue', Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); }
+h1, h2, h3, p, dl, dd, figure { margin: 0; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 2px var(--mark); }
+
+.button {
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--white);
+  padding: 0.55rem 1.05rem;
+  font-weight: 580;
+  border-radius: 3px;
+  transition: background 0.15s, color 0.15s, opacity 0.15s;
+}
+.button:hover { background: #38352f; }
+.button:disabled { opacity: 0.45; cursor: default; }
+.button.quiet { background: transparent; color: var(--ink); border-color: #b5b1a8; }
+.button.quiet:hover { background: rgb(0 0 0 / 0.05); }
+.button.danger { background: transparent; color: var(--danger); border-color: currentColor; }
+.button.danger:hover { background: var(--danger); color: #fff; border-color: var(--danger); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

@@ -1,0 +1,50 @@
+server {
+  listen 80;
+  server_tokens off;
+  root /usr/share/nginx/html;
+
+  # A little above the API's own limit, so its friendlier message is the one people see.
+  client_max_body_size ${NGINX_MAX_BODY};
+
+  gzip on;
+  gzip_types text/css application/javascript application/json image/svg+xml;
+  gzip_min_length 1024;
+
+  add_header X-Content-Type-Options nosniff always;
+  add_header X-Frame-Options SAMEORIGIN always;
+  add_header Referrer-Policy same-origin always;
+
+  # Photographs come straight off the shared volume. IDs are never reused, so they cache forever.
+  location /media/ {
+    alias /data/public/;
+    expires 1y;
+    add_header Cache-Control "public, immutable";
+    add_header X-Content-Type-Options nosniff always;
+  }
+
+  location /api/ {
+    # Looked up at request time, so nginx survives the backend being recreated.
+    resolver 127.0.0.11 valid=10s;
+    set $backend http://backend:4000;
+    proxy_pass $backend;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_request_buffering off;
+    proxy_read_timeout 300s;
+  }
+
+  location /assets/ {
+    expires 1y;
+    add_header Cache-Control "public, immutable";
+    add_header X-Content-Type-Options nosniff always;
+  }
+
+  location / {
+    add_header Cache-Control "no-cache";
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options SAMEORIGIN always;
+    add_header Referrer-Policy same-origin always;
+    try_files $uri /index.html;
+  }
+}
