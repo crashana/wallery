@@ -13,6 +13,7 @@ import { controls, player } from './player/state.ts';
 import { Artworks } from './scene/Artworks.tsx';
 import { Fixtures } from './scene/Fixtures.tsx';
 import { Floor } from './scene/Floor.tsx';
+import { Guide } from './scene/Guide.tsx';
 import { surfaceGeometry } from './scene/geometry.ts';
 import { buildingMaterial, floorMaterial } from './scene/surfaceMaterial.ts';
 import { WallText } from './scene/WallText.tsx';
@@ -83,6 +84,7 @@ function Interior({ building, artworks, spots, exhibition, baker }: { building: 
       <Floor geometry={floor} material={stone} />
       <Artworks artworks={artworks} streamer={streamer} />
       <Fixtures artworks={artworks} spots={spots} />
+      <Guide />
       <WallText exhibition={exhibition} doors={building.doors} />
     </>
   );

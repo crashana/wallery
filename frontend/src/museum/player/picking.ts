@@ -1,6 +1,7 @@
-import type { Vector3 } from 'three';
 import { solidPieces, type Surface } from '../building.ts';
 import type { Artwork } from '../types.ts';
+
+type Ray = { x: number; y: number; z: number };
 
 /** Finds the photograph a ray lands on, unless a wall is in the way. */
 export class Picker {
@@ -9,10 +10,11 @@ export class Picker {
 
   constructor(surfaces: Surface[], artworks: Artwork[]) {
     this.artworks = artworks;
-    this.solids = surfaces.filter((s) => s.axis !== 1).flatMap((s) => solidPieces(s).map((p) => ({ axis: s.axis, d: s.d, ...p })));
+    // Floors and ceilings never hide anything; the top of a bench hides the floor behind it.
+    this.solids = surfaces.filter((s) => s.axis !== 1 || s.material === 'bench').flatMap((s) => solidPieces(s).map((p) => ({ axis: s.axis, d: s.d, ...p })));
   }
 
-  pick(origin: Vector3, direction: Vector3, reach: number): Artwork | null {
+  pick(origin: Ray, direction: Ray, reach: number): Artwork | null {
     let best = reach;
     let found: Artwork | null = null;
     for (const a of this.artworks) {
@@ -26,17 +28,20 @@ export class Picker {
       best = t;
       found = a;
     }
-    return found && !this.blocked(origin, direction, best - 0.02) ? found : null;
+    return found && this.distance(origin, direction, best - 0.02) === best - 0.02 ? found : null;
   }
 
-  blocked(origin: Vector3, direction: Vector3, distance: number): boolean {
-    return this.solids.some((s) => {
-      const [o, dir] = s.axis === 0 ? [origin.x, direction.x] : [origin.z, direction.z];
+  /** How far the nearest wall or bench is in this direction, or `limit` if none is closer. */
+  distance(origin: Ray, direction: Ray, limit: number): number {
+    let nearest = limit;
+    for (const s of this.solids) {
+      const [o, dir] = s.axis === 0 ? [origin.x, direction.x] : s.axis === 1 ? [origin.y, direction.y] : [origin.z, direction.z];
       const t = (s.d - o) / dir;
-      if (!(t > 1e-3 && t < distance)) return false;
+      if (!(t > 1e-3 && t < nearest)) continue;
       const u = s.axis === 0 ? origin.z + direction.z * t : origin.x + direction.x * t;
-      const v = origin.y + direction.y * t;
-      return u > s.u0 && u < s.u1 && v > s.v0 && v < s.v1;
-    });
+      const v = s.axis === 1 ? origin.z + direction.z * t : origin.y + direction.y * t;
+      if (u > s.u0 && u < s.u1 && v > s.v0 && v < s.v1) nearest = t;
+    }
+    return nearest;
   }
 }

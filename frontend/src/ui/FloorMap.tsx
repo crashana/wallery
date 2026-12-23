@@ -48,7 +48,6 @@ export function FloorMap({ exhibition }: { exhibition: Exhibition }) {
   const go = (room: Room) => {
     const to = entrance(room);
     set({ mapOpen: false, veiled: true });
-    controls.lock();
     window.setTimeout(() => {
       controls.teleport(to.x, to.z, to.yaw);
       set({ veiled: false });

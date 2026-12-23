@@ -3,6 +3,13 @@ import type { Area } from './plan.ts';
 
 export const BODY_RADIUS = 0.34;
 
+interface Point {
+  x: number;
+  z: number;
+}
+
+const GRID = 0.25;
+
 const inside = (a: Area, x: number, z: number) => x >= a.x0 && x <= a.x1 && z >= a.z0 && z <= a.z1;
 
 /**
@@ -44,6 +51,63 @@ export class Walkable {
       if (this.has(x, z + dz / steps)) z += dz / steps;
     }
     return { x, z };
+  }
+
+  /** Whether one can walk from a to b in a straight line. */
+  clear(a: Point, b: Point): boolean {
+    const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.08));
+    for (let i = 1; i <= steps; i++) {
+      if (!this.has(a.x + ((b.x - a.x) * i) / steps, a.z + ((b.z - a.z) * i) / steps)) return false;
+    }
+    return true;
+  }
+
+  /** Corners of the way from one spot to another, around benches and walls; ends with `to`. */
+  route(from: Point, to: Point): Point[] {
+    if (this.clear(from, to)) return [to];
+    // A* on a coarse grid that starts under the visitor's feet.
+    interface Node extends Point { i: number; j: number; cost: number; total: number; parent: Node | null }
+    const start: Node = { ...from, i: 0, j: 0, cost: 0, total: 0, parent: null };
+    const open = [start];
+    const best = new Map<string, number>([['0,0', 0]]);
+    for (let visits = 0; open.length && visits < 5000; visits++) {
+      let next = 0;
+      for (let k = 1; k < open.length; k++) if (open[k]!.total < open[next]!.total) next = k;
+      const node = open[next]!;
+      open[next] = open[open.length - 1]!;
+      open.pop();
+      if (node.cost > best.get(`${node.i},${node.j}`)!) continue;
+
+      if (Math.hypot(node.x - to.x, node.z - to.z) < GRID && this.clear(node, to)) {
+        const way: Point[] = [{ x: to.x, z: to.z }];
+        for (let n: Node | null = node; n; n = n.parent) way.unshift({ x: n.x, z: n.z });
+        // Pull the string tight: keep only the corners that are needed.
+        const corners: Point[] = [];
+        for (let at = 0; at < way.length - 1; ) {
+          let far = way.length - 1;
+          while (far > at + 1 && !this.clear(way[at]!, way[far]!)) far--;
+          corners.push(way[far]!);
+          at = far;
+        }
+        return corners;
+      }
+      for (let di = -1; di <= 1; di++) {
+        for (let dj = -1; dj <= 1; dj++) {
+          if (!di && !dj) continue;
+          const i = node.i + di;
+          const j = node.j + dj;
+          const cost = node.cost + Math.hypot(di, dj);
+          const key = `${i},${j}`;
+          if (cost >= (best.get(key) ?? Infinity)) continue;
+          const point = { x: from.x + i * GRID, z: from.z + j * GRID };
+          if (!this.clear(node, point)) continue;
+          best.set(key, cost);
+          open.push({ ...point, i, j, cost, total: cost + Math.hypot(point.x - to.x, point.z - to.z) / GRID, parent: node });
+        }
+      }
+    }
+    // Out of reach: set off in its direction and stop where the wall is.
+    return [to];
   }
 
   /** The closest standable point to (x, z), searching outwards. */

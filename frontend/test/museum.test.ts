@@ -4,6 +4,8 @@ import { buildBuilding, solidPieces } from '../src/museum/building.ts';
 import { hangExhibition, type Hangable } from '../src/museum/hang.ts';
 import { lightFor, PRESETS } from '../src/museum/lighting/presets.ts';
 import { ALWAYS_OPEN, DOORS, ROOMS, START } from '../src/museum/plan.ts';
+import { destinationFor } from '../src/museum/player/destination.ts';
+import { Picker } from '../src/museum/player/picking.ts';
 import { Walkable } from '../src/museum/walkable.ts';
 
 const SHAPES = [[3000, 2000], [2000, 3000], [2000, 2000], [4000, 1700], [1600, 2000]] as const;
@@ -149,4 +151,61 @@ test('each room takes the light it is given, and falls back to its own design', 
       assert.ok(panels.every((s) => s.glow?.light === light.sky));
     }
   }
+});
+
+test('a click on the floor leads to exactly that point, however far, and always on foot', () => {
+  const building = buildBuilding(all);
+  const walk = new Walkable(building);
+  const picker = new Picker(building.surfaces, []);
+  let exact = 0;
+  let farthest = 0;
+  for (const room of ROOMS) {
+    const b = room.bounds;
+    for (const [fx, fz] of [[0.2, 0.2], [0.5, 0.3], [0.8, 0.8]] as const) {
+      const eye = { ...walk.nearest(b.x0 + (b.x1 - b.x0) * fx, b.z0 + (b.z1 - b.z0) * fz), y: 1.65 };
+      for (let i = 0; i < 24; i++) {
+        for (const pitch of [-1.2, -0.5, -0.2, -0.1, -0.06, 0, 0.1]) {
+          const yaw = (i / 24) * Math.PI * 2;
+          const dir = { x: -Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) };
+          const spot = destinationFor(walk, picker, eye, dir);
+          const reach = pitch < 0 ? eye.y / -dir.y : Infinity;
+          // On a wall, a bench or the ceiling there is nowhere to go.
+          if (reach === Infinity || picker.distance(eye, dir, reach) < reach) assert.equal(spot, null);
+          if (!spot) continue;
+          const where = `${room.id} yaw ${yaw.toFixed(2)} pitch ${pitch}`;
+          assert.ok(walk.has(spot.x, spot.z), where);
+          const t = eye.y / -dir.y;
+          const floor = { x: eye.x + dir.x * t, z: eye.z + dir.z * t };
+          if (pitch < 0 && picker.distance(eye, dir, t) === t && walk.has(floor.x, floor.z)) {
+            exact++;
+            assert.ok(Math.hypot(floor.x - spot.x, floor.z - spot.z) < 1e-6, where);
+            farthest = Math.max(farthest, spot.distance);
+          }
+          let at: { x: number; z: number } = eye;
+          for (const corner of walk.route(eye, spot)) {
+            assert.ok(walk.clear(at, corner), where);
+            at = corner;
+          }
+          assert.deepEqual([at.x, at.z], [spot.x, spot.z]);
+        }
+      }
+    }
+  }
+  assert.ok(exact > 1000 && farthest > 20, `${exact} exact, farthest ${farthest}`);
+});
+
+test('the way around a bench is a detour, not a dead end', () => {
+  const walk = new Walkable(buildBuilding(all));
+  const way = walk.route({ x: -0.05, z: 2 }, { x: 0.05, z: -4 });
+  assert.ok(way.length > 1 && way.length <= 4);
+});
+
+test('the top of a bench is not floor', () => {
+  const building = buildBuilding(all);
+  const picker = new Picker(building.surfaces, []);
+  // From two metres away, looking at the middle of the first bench in the avenue.
+  const eye = { x: 0, y: 1.65, z: 1.4 };
+  const to = { x: 0, y: 0.45 - 1.65, z: -1 - 1.4 };
+  const length = Math.hypot(to.y, to.z);
+  assert.equal(destinationFor(new Walkable(building), picker, eye, { x: 0, y: to.y / length, z: to.z / length }), null);
 });

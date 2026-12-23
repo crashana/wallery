@@ -14,7 +14,6 @@ interface MuseumState {
   /** Whether a click at the pointer would open something; drives the cursor. */
   hovering: boolean;
   roomId: string;
-  locked: boolean;
   /** Becomes true once the visitor has walked and looked around; retires the hints. */
   oriented: boolean;
   mapOpen: boolean;
@@ -33,7 +32,6 @@ export const useMuseum = create<MuseumState>()((set) => ({
   nearId: null,
   hovering: false,
   roomId: 'foyer',
-  locked: false,
   oriented: false,
   mapOpen: false,
   sound: localStorage.getItem(SOUND_KEY) !== 'off',

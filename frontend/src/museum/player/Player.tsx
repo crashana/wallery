@@ -7,22 +7,39 @@ import { yawOf } from '../scene/Artworks.tsx';
 import { useMuseum } from '../store.ts';
 import type { Artwork } from '../types.ts';
 import { Walkable } from '../walkable.ts';
+import { destinationFor, type Destination } from './destination.ts';
 import { clamp, damp, Spring, wrapAngle } from './motion.ts';
 import { Picker } from './picking.ts';
 import { sound } from './sound.ts';
-import { controls, player } from './state.ts';
+import { controls, guide, player } from './state.ts';
 
 const WALK = 2.5;
 const BRISK = 4.6;
 const STRIDE = 0.78;
+/** Turn per pixel. Slow over the floor, to pick a spot; quicker elsewhere; a flick of the mouse goes furthest. */
+const AIM = 0.0011;
 const LOOK = 0.0019;
+const FLICK = 0.003;
+/** The same with the right button held, and under a finger. */
+const SWING = 0.003;
 const DRAG = 0.0034;
+/** How far the view tips up or down as the cursor nears the top or bottom. */
+const TILT = 0.3;
+/** Past this part of the half-width, the view keeps turning. */
+const EDGE = 0.72;
+/** Over the floor the zone is narrower, so spots off to the side stay easy to click. */
+const EDGE_AIMING = 0.86;
+const EDGE_SPEED = 3.4;
 const MAX_PITCH = 1.25;
 const MAX_ZOOM = 5;
 /** How far away a photograph can be opened by clicking it. */
 const REACH = 16;
 /** Standing this close in front of one offers it without aiming. */
 const NEAR = 2.7;
+/** Pressed longer than this, the visitor follows the cursor until the button is let go. */
+const HOLD = 280;
+/** The mark under the cursor fades when the mouse has been still this long. */
+const MARK_IDLE = 3200;
 
 const MOVES: Record<string, 'forward' | 'back' | 'left' | 'right'> = {
   // Physical keys, so the layout (Georgian, AZERTY …) does not matter.
@@ -55,7 +72,22 @@ export function Player({ building, artworks }: { building: Building; artworks: A
     travelled: 0,
     turned: 0,
     pointer: new THREE.Vector2(0, 0),
-    drag: null as { moved: number } | null,
+    /** Last cursor position over the room; null while it is elsewhere. */
+    cursor: null as { x: number; y: number; at: number } | null,
+    /** Whether that is over the floor. */
+    aiming: false,
+    /** Whether the cursor may turn the view by resting at the edge. */
+    edging: false,
+    tilt: 0,
+    press: null as { kind: 'walk' | 'turn'; mouse: boolean; moved: number; since: number; followed: number } | null,
+    /** Corners still ahead on the way to a clicked spot. */
+    route: null as { x: number; z: number }[] | null,
+    /** Seconds without getting anywhere on that way. */
+    stuck: 0,
+    /** Turn left to make towards a spot clicked off to the side. */
+    steer: 0,
+    /** When the mouse last moved. */
+    pointedAt: 0,
   }).current;
 
   const view = useRef({
@@ -67,21 +99,38 @@ export function Player({ building, artworks }: { building: Building; artworks: A
     settled: false,
   }).current;
 
-  /** The photograph under the reticle or, with a free pointer, under the cursor. */
-  const aimedAt = useMemo(() => {
+  /** What lies under the cursor: a photograph to open, or else a spot to walk to. */
+  const look = useMemo(() => {
     const ray = new THREE.Vector3();
-    return (locked: boolean): Artwork | null => {
+    return (): { aimed: Artwork | null; spot: Destination | null } => {
       camera.updateMatrixWorld();
-      ray.set(locked ? 0 : body.pointer.x, locked ? 0 : body.pointer.y, 0.5);
-      return picker.pick(camera.position, ray.unproject(camera).sub(camera.position).normalize(), REACH);
+      ray.set(body.pointer.x, body.pointer.y, 0.5).unproject(camera).sub(camera.position).normalize();
+      const aimed = picker.pick(camera.position, ray, REACH);
+      return { aimed, spot: aimed ? null : destinationFor(walkable, picker, camera.position, ray) };
     };
-  }, [body, camera, picker]);
+  }, [body, camera, picker, walkable]);
+
+  const walkTo = useMemo(
+    () => (spot: Destination) => {
+      body.route = walkable.route(player.position, spot);
+      body.stuck = 0;
+      // Turn towards it, unless it is only a step to the side.
+      body.steer = spot.distance > 1.5 ? wrapAngle(spot.yaw - body.targetYaw) : 0;
+    },
+    [body, walkable],
+  );
 
   useEffect(() => {
     const { set } = useMuseum.getState();
     const exploring = () => useMuseum.getState().phase === 'exploring';
 
+    const stop = () => {
+      body.route = null;
+      body.steer = 0;
+    };
+
     const focus = (id: string | null) => {
+      stop();
       const art = id ? (artworks.find((a) => a.photo.id === id) ?? null) : null;
       if (art) {
         if (!view.art) {
@@ -106,6 +155,7 @@ export function Player({ building, artworks }: { building: Building; artworks: A
         player.pitch = view.pitch.value;
         body.targetYaw = player.yaw;
         body.targetPitch = 0;
+        body.tilt = 0;
         body.glide.set(previous.axis === 0 ? previous.sign : 0, previous.axis === 2 ? previous.sign : 0).multiplyScalar(1.7);
       }
       set({ focusId: art?.photo.id ?? null, ...(art && { nearId: null }) });
@@ -116,20 +166,11 @@ export function Player({ building, artworks }: { building: Building; artworks: A
       if (index >= 0) focus(artworks[(index + step + artworks.length) % artworks.length]!.photo.id);
     };
 
-    const lock = () => {
-      // Rejected when the browser forbids it (embedded views, right after Esc); dragging still works.
-      try {
-        void Promise.resolve(canvas.requestPointerLock() as unknown).catch(() => {});
-      } catch {
-        // Older browsers throw instead.
-      }
-    };
-
     controls.focus = focus;
     controls.neighbour = neighbour;
-    controls.lock = lock;
     controls.teleport = (x, z, yaw) => {
       if (view.art) focus(null);
+      stop();
       const p = walkable.nearest(x, z);
       player.position.set(p.x, EYE_HEIGHT, p.z);
       player.yaw = body.targetYaw = yaw;
@@ -143,7 +184,6 @@ export function Player({ building, artworks }: { building: Building; artworks: A
       if (!exploring() || isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       const { focusId, nearId, mapOpen, sound: soundOn } = useMuseum.getState();
       if (e.code === 'KeyM' && !e.repeat) {
-        if (!mapOpen) document.exitPointerLock?.();
         set({ mapOpen: !mapOpen });
         return;
       }
@@ -169,6 +209,7 @@ export function Player({ building, artworks }: { building: Building; artworks: A
       if (e.code in MOVES) {
         e.preventDefault();
         if (focusId) focus(null);
+        stop();
         body.keys.add(e.code);
       }
       if (e.code.startsWith('Shift')) body.keys.add('Shift');
@@ -179,14 +220,15 @@ export function Player({ building, artworks }: { building: Building; artworks: A
     };
     const release = () => {
       body.keys.clear();
-      body.drag = null;
+      body.press = null;
+      body.edging = false;
     };
 
     const turn = (dx: number, dy: number, rate: number) => {
       if (view.art) {
         const distance = Math.hypot(camera.position.x - view.art.x, camera.position.z - view.art.z);
-        view.panX += dx * 0.0011 * distance * (rate < 0 ? -1.4 : 1);
-        view.panY -= dy * 0.0011 * distance * (rate < 0 ? -1.4 : 1);
+        view.panX -= dx * 0.0015 * distance;
+        view.panY += dy * 0.0015 * distance;
         return;
       }
       body.targetYaw -= dx * rate;
@@ -199,45 +241,76 @@ export function Player({ building, artworks }: { building: Building; artworks: A
       body.pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((e.clientY - rect.top) / rect.height) * 2);
     };
     const onPointerDown = (e: PointerEvent) => {
-      if (!exploring() || e.button !== 0) return;
+      if (!exploring() || e.button === 1) return;
       track(e);
-      body.drag = { moved: 0 };
-      if (document.pointerLockElement !== canvas) canvas.setPointerCapture(e.pointerId);
+      const mouse = e.pointerType === 'mouse';
+      body.press = { kind: e.button === 2 ? 'turn' : 'walk', mouse, moved: 0, since: performance.now(), followed: 0 };
+      body.cursor = { x: e.clientX, y: e.clientY, at: e.timeStamp };
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        // The pointer is already gone; its release is not coming either way.
+      }
     };
     const onPointerMove = (e: PointerEvent) => {
       if (!exploring()) return;
       track(e);
-      // Some browsers report one huge jump when the pointer lock starts.
-      if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
-      if (body.drag) body.drag.moved += Math.abs(e.movementX) + Math.abs(e.movementY);
-      if (document.pointerLockElement === canvas) turn(e.movementX, e.movementY, LOOK);
-      // Without the lock, the room is dragged, like a photograph under the hand.
-      else if (body.drag) turn(e.movementX, e.movementY, -DRAG);
+      const from = body.cursor;
+      body.cursor = { x: e.clientX, y: e.clientY, at: e.timeStamp };
+      // Coming back from a button or another window: nothing to compare with yet.
+      if (!from) return;
+      const dx = e.clientX - from.x;
+      const dy = e.clientY - from.y;
+      if (!dx && !dy) return;
+      const { press } = body;
+      if (press) press.moved += Math.abs(dx) + Math.abs(dy);
+      if (view.art) {
+        if (press) turn(dx, dy, DRAG);
+      } else if (e.pointerType !== 'mouse') {
+        // Under a finger the room is dragged, like a photograph.
+        if (press) turn(dx, dy, -DRAG);
+      } else {
+        body.pointedAt = performance.now();
+        body.edging = true;
+        // Up and down follow the cursor's height instead, so the horizon always comes back.
+        if (press?.kind === 'turn') turn(dx, dy, SWING);
+        else {
+          const slow = body.aiming ? AIM : LOOK;
+          const pace = Math.abs(dx) / Math.max(4, e.timeStamp - from.at);
+          turn(dx, 0, slow + (FLICK - slow) * clamp((pace - 0.6) / 1.6, 0, 1));
+        }
+      }
     };
-    const onPointerUp = () => {
-      const drag = body.drag;
-      body.drag = null;
-      if (!drag || !exploring() || drag.moved > 6) return;
-      const { focusId, nearId } = useMuseum.getState();
-      if (focusId) return focus(null);
-      const locked = document.pointerLockElement === canvas;
-      // Looked up now, not taken from the last frame: a click can arrive without any movement before it.
-      const target = locked ? nearId : aimedAt(false)?.photo.id;
-      if (target) focus(target);
-      else if (!locked) lock();
+    const onPointerLeave = () => {
+      body.cursor = null;
+      body.edging = false;
     };
+    const onPointerUp = (e: PointerEvent) => {
+      const { press } = body;
+      body.press = null;
+      if (!press || press.kind === 'turn' || !exploring()) return;
+      if (press.followed) {
+        stop();
+        return;
+      }
+      // A finger or a panning hand that travelled was dragging; a mouse click may slip a little.
+      if (press.moved > 8 && (!press.mouse || view.art)) return;
+      if (view.art) return focus(null);
+      track(e);
+      // Looked up now, not taken from the last frame: a tap arrives without any movement before it.
+      const { aimed, spot } = look();
+      // Until the mouse moves again, only the goal is marked and the view is left to the walk.
+      body.edging = false;
+      body.pointedAt = -Infinity;
+      if (aimed) focus(aimed.photo.id);
+      else if (spot) walkTo(spot);
+    };
+    const onContextMenu = (e: Event) => e.preventDefault();
     const onWheel = (e: WheelEvent) => {
       if (!view.art) return;
       e.preventDefault();
       view.zoom = clamp(view.zoom * Math.exp(-clamp(e.deltaY, -80, 80) * 0.0035), 1, MAX_ZOOM);
     };
-    const onLockChange = () => {
-      const locked = document.pointerLockElement === canvas;
-      set({ locked });
-      // Esc releases the pointer before any key event arrives; treat it as stepping back too.
-      if (!locked && view.art && !useMuseum.getState().mapOpen) focus(null);
-    };
-
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', release);
@@ -246,7 +319,8 @@ export function Player({ building, artworks }: { building: Building; artworks: A
     canvas.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('pointercancel', release);
     canvas.addEventListener('wheel', onWheel, { passive: false });
-    document.addEventListener('pointerlockchange', onLockChange);
+    canvas.addEventListener('pointerleave', onPointerLeave);
+    canvas.addEventListener('contextmenu', onContextMenu);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
@@ -256,9 +330,10 @@ export function Player({ building, artworks }: { building: Building; artworks: A
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointercancel', release);
       canvas.removeEventListener('wheel', onWheel);
-      document.removeEventListener('pointerlockchange', onLockChange);
+      canvas.removeEventListener('pointerleave', onPointerLeave);
+      canvas.removeEventListener('contextmenu', onContextMenu);
     };
-  }, [aimedAt, artworks, body, camera, canvas, view, walkable]);
+  }, [artworks, body, camera, canvas, look, view, walkTo, walkable]);
 
   useFrame(({ clock }, frame) => {
     const dt = Math.min(frame, 0.05);
@@ -266,6 +341,7 @@ export function Player({ building, artworks }: { building: Building; artworks: A
     camera.rotation.order = 'YXZ';
 
     if (view.art) {
+      guide.cursor.visible = guide.goal.visible = false;
       const { art } = view;
       const outerW = art.w + 2 * art.border;
       const outerH = art.h + 2 * art.border;
@@ -304,14 +380,56 @@ export function Player({ building, artworks }: { building: Building; artworks: A
       const held = new Set([...keys].map((k) => MOVES[k]));
       forward = Number(held.has('forward')) - Number(held.has('back'));
       right = Number(held.has('right')) - Number(held.has('left'));
+      const { press } = body;
+      const now = performance.now();
+      if (press?.kind === 'walk' && press.mouse && now - press.since > HOLD && now - press.followed > 120) {
+        const { aimed, spot } = look();
+        // A photograph under the button waits for the click to finish.
+        if (spot && !(aimed && !press.followed)) {
+          press.followed = now;
+          walkTo(spot);
+        }
+      }
+      const { x } = body.pointer;
+      const edge = body.aiming ? EDGE_AIMING : EDGE;
+      if (body.edging && Math.abs(x) > edge) {
+        const push = Math.min(1, (Math.abs(x) - edge) / (0.97 - edge));
+        body.targetYaw -= Math.sign(x) * push * push * EDGE_SPEED * dt;
+      }
+      body.tilt = damp(body.tilt, body.pointer.y * TILT, 8, dt);
+    } else {
+      body.route = null;
     }
     const speed = (keys.has('Shift') ? BRISK : WALK) / Math.max(1, Math.hypot(forward, right));
     const sin = Math.sin(player.yaw);
     const cos = Math.cos(player.yaw);
     // Quick to start, a touch slower to settle: weight without sluggishness.
     const grip = forward || right ? 9 : 7;
-    body.velocity.x = damp(body.velocity.x, (-sin * forward + cos * right) * speed, grip, dt);
-    body.velocity.y = damp(body.velocity.y, (-cos * forward - sin * right) * speed, grip, dt);
+    let vx = (-sin * forward + cos * right) * speed;
+    let vz = (-cos * forward - sin * right) * speed;
+
+    const { route } = body;
+    if (route) {
+      const here = player.position;
+      while (route.length && Math.hypot(route[0]!.x - here.x, route[0]!.z - here.z) < (route.length > 1 ? 0.3 : 0.08)) route.shift();
+      const next = route[0];
+      if (!next || body.stuck > 0.5) body.route = null;
+      else {
+        const leg = Math.hypot(next.x - here.x, next.z - here.z);
+        const left = route.reduce((sum, p, i) => (i ? sum + Math.hypot(p.x - route[i - 1]!.x, p.z - route[i - 1]!.z) : sum), leg);
+        // Longer ways are walked a little faster, and every one ends in a step rather than a halt.
+        const pace = Math.min(keys.has('Shift') ? BRISK : clamp(WALK + (left - 5) * 0.2, WALK, BRISK), 0.25 + left * 2.6);
+        vx = ((next.x - here.x) / leg) * pace;
+        vz = ((next.z - here.z) / leg) * pace;
+      }
+    }
+    if (body.steer) {
+      const share = body.steer * (1 - Math.exp(-2.6 * dt));
+      body.targetYaw += share;
+      body.steer = Math.abs(body.steer) < 0.003 ? 0 : body.steer - share;
+    }
+    body.velocity.x = damp(body.velocity.x, vx, grip, dt);
+    body.velocity.y = damp(body.velocity.y, vz, grip, dt);
     body.glide.multiplyScalar(Math.exp(-2.6 * dt));
 
     const before = { x: player.position.x, z: player.position.z };
@@ -326,9 +444,10 @@ export function Player({ building, artworks }: { building: Building; artworks: A
     }
 
     player.yaw = damp(player.yaw, body.targetYaw, 26, dt);
-    player.pitch = damp(player.pitch, body.targetPitch, 26, dt);
+    player.pitch = damp(player.pitch, clamp(body.targetPitch + body.tilt, -MAX_PITCH, MAX_PITCH), 26, dt);
 
     const pace = dt > 0 ? moved / dt : 0;
+    body.stuck = body.route && pace < 0.15 ? body.stuck + dt : 0;
     const step = Math.floor(body.stride);
     body.stride += moved / STRIDE;
     if (Math.floor(body.stride) !== step && pace > 0.6 && state.phase === 'exploring') sound.step(clamp(pace / BRISK, 0.45, 1));
@@ -342,12 +461,14 @@ export function Player({ building, artworks }: { building: Building; artworks: A
       EYE_HEIGHT + body.offset.y + bob,
       player.position.z + body.offset.z - sin * side,
     );
-    const idle = state.phase === 'exploring' || reducedMotion.matches ? 0 : Math.sin(clock.elapsedTime * 0.22) * 0.035;
-    camera.rotation.set(player.pitch, player.yaw + idle, 0);
-    if (state.phase !== 'exploring') return;
+    const drift = state.phase === 'exploring' || reducedMotion.matches ? 0 : Math.sin(clock.elapsedTime * 0.22) * 0.035;
+    camera.rotation.set(player.pitch, player.yaw + drift, 0);
+    if (state.phase !== 'exploring') {
+      return;
+    }
 
     // --- What is within reach --------------------------------------------
-    const aimed = aimedAt(state.locked);
+    const { aimed, spot } = look();
     let near = aimed;
     if (!near) {
       let best = NEAR;
@@ -362,6 +483,12 @@ export function Player({ building, artworks }: { building: Building; artworks: A
         }
       }
     }
+    body.aiming = !!spot;
+    const goal = body.route?.at(-1);
+    guide.goal.visible = !!goal && !body.press?.followed;
+    if (goal) Object.assign(guide.goal, { x: goal.x, z: goal.z });
+    guide.cursor.visible = !!spot && !!body.cursor && !state.mapOpen && !forward && !right && performance.now() - body.pointedAt < MARK_IDLE;
+    if (spot) Object.assign(guide.cursor, { x: spot.x, z: spot.z });
     body.travelled += moved;
     const patch: Partial<typeof state> = {};
     const nearId = near?.photo.id ?? null;

@@ -12,13 +12,24 @@ export const player = {
   pitch: 0,
 };
 
+export interface Mark {
+  visible: boolean;
+  x: number;
+  z: number;
+}
+
+/** The marks on the floor; written by <Player>, drawn by <Guide>. */
+export const guide: { cursor: Mark; goal: Mark } = {
+  cursor: { visible: false, x: 0, z: 0 },
+  goal: { visible: false, x: 0, z: 0 },
+};
+
 type Teleport = (x: number, z: number, yaw: number) => void;
 type Focus = (id: string | null) => void;
 
 /** Commands the interface can give; filled in by <Player> while it is mounted. */
-export const controls: { teleport: Teleport; focus: Focus; neighbour: (step: 1 | -1) => void; lock: () => void } = {
+export const controls: { teleport: Teleport; focus: Focus; neighbour: (step: 1 | -1) => void } = {
   teleport: () => {},
   focus: () => {},
   neighbour: () => {},
-  lock: () => {},
 };

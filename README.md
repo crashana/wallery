@@ -41,9 +41,11 @@ cp .env.example .env
 
 | | |
 | --- | --- |
-| `W` `A` `S` `D` or arrows | Walk. Hold `Shift` to walk faster. |
-| Mouse | Look around |
-| Click, or `E` when near | Step up to a photograph. The same again, or just walking, steps back. |
+| Mouse | Look around. A quick flick turns further, and near the left or right edge of the window the view keeps turning. Dragging with the right button turns it too. |
+| Click the floor | Walk to that spot, around whatever is in the way. Keep the button pressed to follow the cursor. |
+| Touch | Drag to look around, tap the floor to walk |
+| `W` `A` `S` `D` or arrows | Walk with the keys instead. Hold `Shift` to walk faster. |
+| Click a photograph, or `E` when near | Step up to a photograph. The same again, or just walking, steps back. |
 | Wheel and drag | Look closer, once in front of a photograph |
 | `←` `→` | Next photograph along the wall |
 | `M` | Map; click a room to go there |

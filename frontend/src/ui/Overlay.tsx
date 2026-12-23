@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { roomById } from '../museum/plan.ts';
 import { sound } from '../museum/player/sound.ts';
-import { controls } from '../museum/player/state.ts';
 import { useMuseum } from '../museum/store.ts';
 import type { Exhibition, Photo } from '../museum/types.ts';
 import { exifLines } from './exif.ts';
@@ -23,7 +22,6 @@ function Welcome({ exhibition }: { exhibition: Exhibition }) {
     sound.start(on);
     set({ phase: 'exploring' });
     button.current?.blur();
-    controls.lock();
   };
 
   return (
@@ -39,9 +37,9 @@ function Welcome({ exhibition }: { exhibition: Exhibition }) {
         <div className="welcome">
           <button ref={button} className="button large" onClick={enter}>Walk in</button>
           <dl className="keys">
-            <div><dt><Key>W</Key><Key>A</Key><Key>S</Key><Key>D</Key></dt><dd>walk</dd></div>
             <div><dt>Mouse</dt><dd>look around</dd></div>
-            <div><dt>Click</dt><dd>step up to a photograph</dd></div>
+            <div><dt>Click</dt><dd>walk to that spot, or open a photograph</dd></div>
+            <div><dt><Key>W</Key><Key>A</Key><Key>S</Key><Key>D</Key></dt><dd>or walk with the keys</dd></div>
             <div><dt><Key>Shift</Key></dt><dd>walk faster</dd></div>
           </dl>
         </div>
@@ -80,7 +78,7 @@ function Plaque({ photo }: { photo: Photo }) {
 }
 
 function Hud({ exhibition }: { exhibition: Exhibition }) {
-  const { focusId, nearId, roomId, locked, oriented, mapOpen, sound: soundOn, set } = useMuseum();
+  const { focusId, nearId, hovering, roomId, oriented, mapOpen, sound: soundOn, set } = useMuseum();
   const byId = useMemo(() => new Map(exhibition.photos.map((p) => [p.id, p])), [exhibition]);
   const focused = focusId ? byId.get(focusId) : undefined;
   const near = nearId ? byId.get(nearId) : undefined;
@@ -103,19 +101,15 @@ function Hud({ exhibition }: { exhibition: Exhibition }) {
         </nav>
       )}
 
-      {locked && !focused && <span className={`reticle ${near ? 'on' : ''}`} aria-hidden="true" />}
-
       {focused ? (
         <Plaque photo={focused} />
       ) : near ? (
         <p className="prompt" key={near.id}>
           <strong>{near.title || 'Untitled'}</strong>
-          <span>Click to look closer</span>
+          <span>{hovering ? 'Click' : <Key>E</Key>} to look closer</span>
         </p>
-      ) : !locked && !mapOpen ? (
-        <p className="prompt hint">Click anywhere to look with the mouse, or drag to turn</p>
       ) : !oriented && !mapOpen ? (
-        <p className="prompt hint"><Key>W</Key><Key>A</Key><Key>S</Key><Key>D</Key> to walk, <Key>Shift</Key> to walk faster, <Key>Esc</Key> to free the mouse</p>
+        <p className="prompt hint">Click the floor to walk there. Move the mouse to look around</p>
       ) : null}
 
       {mapOpen && <FloorMap exhibition={exhibition} />}
@@ -126,9 +120,9 @@ function Hud({ exhibition }: { exhibition: Exhibition }) {
 export function Overlay({ exhibition }: { exhibition: Exhibition }) {
   const phase = useMuseum((s) => s.phase);
   const veiled = useMuseum((s) => s.veiled);
-  const hovering = useMuseum((s) => s.hovering && !s.locked && !s.focusId);
+  const hovering = useMuseum((s) => s.hovering && !s.focusId);
   useEffect(() => {
-    document.body.style.cursor = hovering ? 'pointer' : '';
+    document.body.classList.toggle('on-photograph', hovering);
   }, [hovering]);
 
   return (
